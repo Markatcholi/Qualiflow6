@@ -48,7 +48,12 @@ export async function POST(request: NextRequest) {
       return reply({ error: "Save and activate this employee in your Company Account before sending an invitation." }, 403);
     }
 
-    const appUrl = process.env.QUALISPHERE_APP_URL || process.env.NEXT_PUBLIC_QUALISPHERE_APP_URL || new URL(request.url).origin;
+    const productionDomain = process.env.VERCEL_ENV === "production"
+      ? process.env.VERCEL_PROJECT_PRODUCTION_URL
+      : undefined;
+    const appUrl = productionDomain
+      ? `https://${productionDomain}`
+      : process.env.QUALISPHERE_APP_URL || process.env.NEXT_PUBLIC_QUALISPHERE_APP_URL || new URL(request.url).origin;
     const redirect = new URL("/activate-account", appUrl);
     redirect.searchParams.set("tenant", tenantId);
     const adminClient = createClient(url, secret, clientOptions);
