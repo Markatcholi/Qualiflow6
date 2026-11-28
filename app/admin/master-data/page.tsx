@@ -109,7 +109,6 @@ export default function MasterDataPage() {
   const [sendingInvitation, setSendingInvitation] = useState("");
   const [securityRoles, setSecurityRoles] = useState<SecurityRoleDefinition[]>([]);
   const [userDirectory, setUserDirectory] = useState<UserDirectoryItem[]>([]);
-  const [tenantMemberEmails, setTenantMemberEmails] = useState<string[]>([]);
   const [userRoleAssignments, setUserRoleAssignments] = useState<UserRoleAssignment[]>([]);
   const [selectedUserEmail, setSelectedUserEmail] = useState("");
   const [selectedSecurityRole, setSelectedSecurityRole] = useState("");
@@ -270,7 +269,7 @@ export default function MasterDataPage() {
         .order("user_email")
         .order("role_code"),
       tenantId ? supabase.from("employee_profiles").select("user_email,full_name,manager_email,department").eq("tenant_id", tenantId) : Promise.resolve({ data: [], error: null }),
-      tenantId ? supabase.from("tenant_memberships").select("user_email,membership_role,membership_status").eq("tenant_id", tenantId).in("membership_status", ["active", "invited"]) : Promise.resolve({ data: [], error: null }),
+      tenantId ? supabase.from("tenant_memberships").select("user_email,membership_role,membership_status").eq("tenant_id", tenantId).in("membership_status", ["active", "invited", "inactive"]) : Promise.resolve({ data: [], error: null }),
     ]);
 
     if (roleDefinitionsRes.error) {
@@ -287,7 +286,6 @@ export default function MasterDataPage() {
     if (tenantProfilesError) console.warn("Unable to load tenant user profiles:", tenantProfilesError.message);
     const tenantProfileByEmail = new Map(((tenantProfiles || []) as {user_email:string;job_title:string|null;department:string|null;account_status:string|null}[]).map(p => [p.user_email.trim().toLowerCase(), p]));
     const memberEmails = new Set(((membersRes.data || []) as {user_email:string}[]).map(m => m.user_email.trim().toLowerCase()));
-    setTenantMemberEmails([...memberEmails]);
     setCompanyMembers(membersRes.data || []);
     const profileByEmail = new Map(((profilesRes.data || []) as {user_email:string;full_name:string|null;manager_email:string|null;department:string|null}[]).map(p => [p.user_email.toLowerCase(),p]));
     if (usersRes.error) {
@@ -732,64 +730,33 @@ export default function MasterDataPage() {
     userRole === "administrator";
 
   const addUserToDirectory = async () => {
-    if (!isRoleAdministrator) {
-      alert("Only an Administrator or VP Quality may create user directory records.");
+    if (!isRoleAdministrator || !isCompanyAdministrator) {
+      alert("Active Internal Company Administrator access is required.");
       return;
     }
-
-    const normalizedEmail = newUserEmail.trim().toLowerCase();
-    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    const email = newUserEmail.trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       alert("Enter a valid user email address.");
       return;
     }
-
-    if (!tenantId) { alert("Select a tenant before editing employee profiles."); return; }
-    if (!tenantMemberEmails.includes(normalizedEmail)) {
-      alert("This employee must first have an active membership in the current tenant.");
+    if (!tenantId) {
+      alert("Select a tenant before saving an employee.");
       return;
     }
-    const manager = newUserManagerEmail.trim().toLowerCase();
-    if (manager === normalizedEmail) { alert("An employee cannot be their own manager."); return; }
-    if (manager && (!tenantMemberEmails.includes(manager) || !userDirectory.some(u => u.user_email === manager && u.account_status === "active"))) {
-      alert("Select an active manager from this tenant's user directory."); return;
-    }
-    // Prevent cycles in the reporting hierarchy.
-    let ancestor = manager;
-    const seen = new Set<string>();
-    while (ancestor) {
-      if (ancestor === normalizedEmail || seen.has(ancestor)) { alert("Circular reporting relationships are not allowed."); return; }
-      seen.add(ancestor);
-      ancestor = userDirectory.find(u => u.user_email === ancestor)?.manager_email || "";
-    }
 
-    const existingUser = userDirectory.find(
-      (user) => user.user_email.toLowerCase() === normalizedEmail
-    );
-
-    const { error } = await supabase.from("user_roles").upsert(
-      {
-        user_email: normalizedEmail,
-        role: existingUser?.primary_role || "user",
-        job_title: newUserJobTitle.trim() || null,
-        department: newUserDepartment.trim() || null,
-        account_status: newUserStatus || "active",
-      },
-      { onConflict: "user_email" }
-    );
-
+    const { error } = await supabase.rpc("qualisphere_save_internal_employee", {
+      p_tenant_id: tenantId,
+      p_user_email: email,
+      p_full_name: newUserFullName,
+      p_job_title: newUserJobTitle,
+      p_department: newUserDepartment,
+      p_manager_email: newUserManagerEmail,
+      p_account_status: newUserStatus,
+    });
     if (error) {
       alert(error.message);
       return;
     }
-
-    const { error: profileError } = await supabase.from("employee_profiles").upsert({
-      tenant_id: tenantId, user_email: normalizedEmail,
-      full_name: newUserFullName.trim() || null,
-      manager_email: manager || null,
-      department: newUserDepartment.trim() || null,
-      active: newUserStatus === "active"
-    }, { onConflict: "tenant_id,user_email" });
-    if (profileError) { alert("User saved, but employee profile could not be saved: " + profileError.message); return; }
 
     setNewUserEmail("");
     setNewUserFullName("");
@@ -1265,7 +1232,7 @@ export default function MasterDataPage() {
               value={{fullName:newUserFullName,email:newUserEmail,jobTitle:newUserJobTitle,department:newUserDepartment,managerEmail:newUserManagerEmail,status:newUserStatus}}
               onChange={v=>{setNewUserFullName(v.fullName);setNewUserEmail(v.email);setNewUserJobTitle(v.jobTitle);setNewUserDepartment(v.department);setNewUserManagerEmail(v.managerEmail);setNewUserStatus(v.status);}}
               onSave={()=>void addUserToDirectory()}
-              managers={userDirectory.filter(u=>tenantMemberEmails.includes(u.user_email)&&u.account_status==="active").map(u=>({email:u.user_email,name:u.full_name||u.job_title}))}
+              managers={userDirectory.filter(u=>companyMembers.some(m=>m.user_email.toLowerCase()===u.user_email.toLowerCase()&&m.membership_status==="active")&&u.account_status==="active").map(u=>({email:u.user_email,name:u.full_name||u.job_title}))}
             />
 
             <h3 style={{ marginTop: "24px" }}>Assign Module Access</h3>
