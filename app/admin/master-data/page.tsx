@@ -849,12 +849,13 @@ export default function MasterDataPage() {
     }
 
     setSavingAccessRole(true);
-    const { error } = await supabase.from("security_roles").insert({
-      code,
-      label,
-      category,
-      description: newAccessRoleDescription.trim() || null,
-      is_assignable: true,
+    const { error } = await supabase.rpc("qualisphere_manage_internal_access_role", {
+      p_tenant_id: tenantId,
+      p_code: code,
+      p_label: label,
+      p_category: category,
+      p_description: newAccessRoleDescription.trim() || null,
+      p_assignable: true,
     });
     setSavingAccessRole(false);
 
@@ -871,10 +872,11 @@ export default function MasterDataPage() {
 
   const toggleModuleAccessRole = async (role: SecurityRoleDefinition) => {
     if (!isRoleAdministrator) return;
-    const { error } = await supabase
-      .from("security_roles")
-      .update({ is_assignable: role.is_assignable === false })
-      .eq("code", role.code);
+    const { error } = await supabase.rpc("qualisphere_manage_internal_access_role", {
+      p_tenant_id: tenantId,
+      p_code: role.code,
+      p_assignable: role.is_assignable === false,
+    });
     if (error) return alert(error.message);
     await fetchUserAdministration();
   };
