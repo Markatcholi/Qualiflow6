@@ -1,5 +1,6 @@
 "use client";
 
+import QmsRoleAssignments from "../../../components/QmsRoleAssignments";
 import MasterDataSection from "../../../components/MasterDataSection";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -103,6 +104,7 @@ export default function MasterDataPage() {
   const [tenantId, setTenantId] = useState("");
   const [tenantError, setTenantError] = useState("");
   const [isCompanyAdministrator, setIsCompanyAdministrator] = useState(false);
+  const [isQmsAdministrator, setIsQmsAdministrator] = useState(false);
   const [companyMembers, setCompanyMembers] = useState<{user_email:string;membership_role:string;membership_status:string}[]>([]);
   const [administratorCandidate, setAdministratorCandidate] = useState("");
   const [administrationMessage, setAdministrationMessage] = useState("");
@@ -248,7 +250,11 @@ export default function MasterDataPage() {
     }
     const { data: companyAdmin, error: adminError } = await supabase.rpc("qualisphere_is_company_admin", { p_tenant_id: matches[0].tenant_id });
     if (adminError) { setTenantError(adminError.message); setLoading(false); return; }
+    const { data: qmsAdmin } = await supabase.rpc("qualisphere_has_qms_authority", {
+      p_tenant_id: matches[0].tenant_id, p_role_code: "qms_administrator",
+    });
     setIsCompanyAdministrator(companyAdmin === true);
+    setIsQmsAdministrator(qmsAdmin === true);
     setTenantId(matches[0].tenant_id);
     setLoading(false);
   };
@@ -944,6 +950,13 @@ export default function MasterDataPage() {
     userRole !== "admin" &&
     userRole !== "administrator"
   ) {
+    if (isQmsAdministrator) return <main style={{ padding: 20 }}>
+      <h1>Admin Master Data</h1>
+      <Link href="/workspace">Back to My Workspace</Link>
+      <QmsRoleAssignments key={tenantId} tenantId={tenantId} />
+      <MasterDataSection title="Training Configuration"><TrainingConfigurationManager tenantId={tenantId} /></MasterDataSection>
+    </main>;
+
     return (
       <main style={{ padding: "20px", fontFamily: "Arial, sans-serif" }}>
         <h1>Access Denied</h1>
@@ -1204,6 +1217,7 @@ export default function MasterDataPage() {
       </MasterDataSection>
 
       <MasterDataSection id="user-administration" title="User Administration">
+        {(isCompanyAdministrator || isQmsAdministrator) && <QmsRoleAssignments key={tenantId} tenantId={tenantId} />}
         <div style={{padding:16,border:"1px solid #d1d5db",borderRadius:8,marginBottom:16}}>
           <h3>Company Administrators</h3>
           <p>Company authority is separate from QMS module roles and platform administration. Appoint another administrator before removing your own authority.</p>
@@ -1260,7 +1274,7 @@ export default function MasterDataPage() {
                 .filter((role) => role.is_assignable !== false)
                 .map((role) => (
                   <option key={role.code} value={role.code}>
-                    {role.label} — {role.category}
+                    {role.label} — {role.category}{role.code === "administrator" ? " (legacy)" : ""}
                   </option>
                 ))}
             </select>

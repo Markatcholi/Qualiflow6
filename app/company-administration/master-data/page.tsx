@@ -1,5 +1,6 @@
 "use client";
 
+import QmsRoleAssignments from "../../../components/QmsRoleAssignments";
 import MasterDataSection from "../../../components/MasterDataSection";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -22,6 +23,8 @@ export default function CompanyMasterDataPage() {
   const [email, setEmail] = useState("");
   const [tenantId, setTenantId] = useState("");
   const [companyName, setCompanyName] = useState("");
+  const [isQmsAdministrator, setIsQmsAdministrator] = useState(false);
+  const [qmsTrainingEnabled, setQmsTrainingEnabled] = useState(false);
   const [authorized, setAuthorized] = useState(false);
   const [message, setMessage] = useState("");
   const [partNumbers, setPartNumbers] = useState<ProductPartItem[]>([]);
@@ -123,12 +126,22 @@ export default function CompanyMasterDataPage() {
         if (!membership) return;
         const { data: isCompanyAdmin, error: adminError } = await supabase.rpc("qualisphere_is_company_admin", { p_tenant_id: storedTenantId });
         if (adminError) throw adminError;
-        if (isCompanyAdmin !== true) return;
+        const { data: qmsAdmin } = await supabase.rpc("qualisphere_has_qms_authority", {
+          p_tenant_id: storedTenantId, p_role_code: "qms_administrator",
+        });
+        if (isCompanyAdmin !== true && qmsAdmin !== true) return;
+        setIsQmsAdministrator(qmsAdmin === true);
+        if (isCompanyAdmin !== true && qmsAdmin === true) {
+          const { data: trainingEnabled } = await supabase.rpc("qualisphere_tenant_module_enabled", {
+            p_tenant_id: storedTenantId, p_module_code: "training",
+          });
+          setQmsTrainingEnabled(trainingEnabled === true);
+        }
         const tenant = Array.isArray((membership as any).tenants) ? (membership as any).tenants[0] : (membership as any).tenants;
         setTenantId(storedTenantId);
         setCompanyName(String(tenant?.company_name || window.localStorage.getItem("qualisphere_active_tenant_name") || "Company Account"));
-        setAuthorized(true);
-        await loadAll(storedTenantId);
+        setAuthorized(isCompanyAdmin === true);
+        if (isCompanyAdmin === true) await loadAll(storedTenantId);
       } catch (error: any) {
         setMessage(error?.message || "Unable to load Company Administration.");
       } finally {
@@ -183,6 +196,12 @@ export default function CompanyMasterDataPage() {
   const selectStyle: React.CSSProperties = { padding: 8, marginRight: 8, marginBottom: 8, minWidth: 180 };
 
   if (loading) return <main style={{ padding: 20, fontFamily: "Arial, sans-serif" }}>Loading Company Administration...</main>;
+  if (!authorized && isQmsAdministrator) return <main style={{ padding: 20 }}>
+    <h1>Admin Master Data</h1>
+    <Link href="/workspace">Back to My Workspace</Link>
+    <QmsRoleAssignments key={tenantId} tenantId={tenantId} />
+    {qmsTrainingEnabled && <MasterDataSection title="Training Configuration"><TrainingConfigurationManager tenantId={tenantId} /></MasterDataSection>}
+  </main>;
   if (!authorized) return <main style={{ padding: 20, fontFamily: "Arial, sans-serif" }}><h1>Access Denied</h1><p>Only a Company Administrator for the active Company Account can access Admin Master Data.</p><p><strong>Logged-in Email:</strong> {email || "none"}</p>{message ? <p style={{ color: "#b45309" }}>{message}</p> : null}<Link href="/workspace">Back to My Workspace</Link></main>;
 
   return (
@@ -191,7 +210,8 @@ export default function CompanyMasterDataPage() {
       <div style={{ padding: 14, background: "#ecfdf5", border: "1px solid #a7f3d0", borderRadius: 10, margin: "18px 0" }}>QualiSphere starter Master Data was provisioned from the controlled baseline when this Company Account was created. Changes made here belong only to <strong>{companyName}</strong>.</div>
       {message ? <div style={{ padding: 12, background: "#f8fafc", border: "1px solid #cbd5e1", borderRadius: 8, marginBottom: 18 }}>{message}</div> : null}
 
-      <MasterDataSection title="User Administration">
+      <MasterDataSection id="user-administration" title="User Administration">
+        <QmsRoleAssignments key={tenantId} tenantId={tenantId} />
         <CompanyUserAdministration tenantId={tenantId} administratorEmail={email} />
       </MasterDataSection>
 

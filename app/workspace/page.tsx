@@ -571,26 +571,6 @@ export default function HomePage() {
     );
   }
 
-  const administrationItems = [
-    ...(isInternalTenant && legacyInternalAdmin
-    ? [
-        { label: "Master Data", href: "/admin/master-data" },
-        { label: "Approval Matrix", href: "/approval-matrix" },
-        { label: "Company Settings", href: "/admin/company-settings" },
-      ]
-    : isCompanyAdministrator
-      ? [
-          { label: "Company Administration", href: "/company-administration" },
-          { label: "Admin Master Data", href: "/company-administration/master-data" },
-          { label: "Approval Matrix", href: "/company-administration/approval-matrix" },
-          { label: "Company Settings", href: "/company-administration/settings" },
-          { label: "NCMR Risk & CAPA Governance", href: "/company-administration/ncmr-risk-governance" },
-        ]
-      : []),
-    ...(isCompanyAdministrator || isQmsAdministrator
-      ? [{ label: "QMS Administration", href: "/qms-administration" }] : []),
-  ];
-
   return (
     <main style={pageStyle}>
       <header style={homeHeaderStyle}>
@@ -612,6 +592,11 @@ export default function HomePage() {
           {isCompanyAdministrator ? (
             <a href="/company-administration" style={companyAdminButtonStyle}>
               Company Administration
+            </a>
+          ) : null}
+          {(isQmsAdministrator || (isInternalTenant && isCompanyAdministrator)) ? (
+            <a href={isInternalTenant ? "/admin/master-data" : "/company-administration/master-data"} style={companyAdminButtonStyle}>
+              Admin Master Data
             </a>
           ) : null}
           <a href="/notifications" style={notificationButtonStyle}>
