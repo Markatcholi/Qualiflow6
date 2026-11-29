@@ -2174,9 +2174,7 @@ export default function EquipmentMasterPage() {
   const openedExecutionForm = useRef("");
   useEffect(() => {
     if (loading || loadError || !record) return;
-    // Existing Equipment reminders link directly to the service section by hash.
-    const activity = new URLSearchParams(window.location.search).get("execution")
-      ?? window.location.hash.slice(1);
+    const activity = new URLSearchParams(window.location.search).get("execution");
     const key = `${record.id}:${activity}`;
     if (openedExecutionForm.current === key) return;
     if (activity === "calibration" && canRecordCalibration && record.calibration_required) {
