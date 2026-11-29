@@ -70,6 +70,7 @@ export default function HomePage() {
   const [activeTenantId, setActiveTenantId] = useState("");
   const [isInternalTenant, setIsInternalTenant] = useState(false);
   const [isCompanyAdministrator, setIsCompanyAdministrator] = useState(false);
+  const [isQmsAdministrator, setIsQmsAdministrator] = useState(false);
   const [enabledModules, setEnabledModules] = useState<Set<string>>(new Set());
   const [workItems, setWorkItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -148,6 +149,7 @@ export default function HomePage() {
 
       const [
         companyAdminResponse,
+        qmsAdminResponse,
         roleAssignmentResponse,
         moduleResponse,
         taskResponse,
@@ -156,6 +158,7 @@ export default function HomePage() {
         legacyRoleResponse,
       ] = await Promise.all([
         supabase.rpc("qualisphere_is_company_admin", { p_tenant_id: tenantId }),
+        supabase.rpc("qualisphere_has_qms_authority", { p_tenant_id: tenantId, p_role_code: "qms_administrator" }),
         supabase
           .from("tenant_user_role_assignments")
           .select("role_id,customer_roles(role_name,is_active)")
@@ -192,6 +195,7 @@ export default function HomePage() {
 
       const companyAdminAuthority = companyAdminResponse.data === true;
       setIsCompanyAdministrator(companyAdminAuthority);
+      setIsQmsAdministrator(qmsAdminResponse.data === true);
 
       const roleNames = (roleAssignmentResponse.data || [])
         .map((assignment: any) => {
@@ -567,7 +571,8 @@ export default function HomePage() {
     );
   }
 
-  const administrationItems = isInternalTenant && legacyInternalAdmin
+  const administrationItems = [
+    ...(isInternalTenant && legacyInternalAdmin
     ? [
         { label: "Master Data", href: "/admin/master-data" },
         { label: "Approval Matrix", href: "/approval-matrix" },
@@ -581,7 +586,10 @@ export default function HomePage() {
           { label: "Company Settings", href: "/company-administration/settings" },
           { label: "NCMR Risk & CAPA Governance", href: "/company-administration/ncmr-risk-governance" },
         ]
-      : [];
+      : []),
+    ...(isCompanyAdministrator || isQmsAdministrator
+      ? [{ label: "QMS Administration", href: "/qms-administration" }] : []),
+  ];
 
   return (
     <main style={pageStyle}>
