@@ -1,0 +1,140 @@
+create table public.qms_authority_assignments (
+  tenant_id uuid not null references public.tenants(id),
+  user_email text not null check (user_email = lower(trim(user_email))),
+  role_code text not null check (role_code in ('qms_administrator', 'training_coordinator')),
+  assigned_by text not null,
+  assigned_at timestamptz not null default now(),
+  primary key (tenant_id, user_email, role_code)
+);
+
+alter table public.qms_authority_assignments enable row level security;
+revoke all on public.qms_authority_assignments from public, anon, authenticated;
+grant select on public.qms_authority_assignments to authenticated;
+
+create function public.qualisphere_has_qms_authority(p_tenant_id uuid, p_role_code text)
+returns boolean language sql stable security definer set search_path = ''
+as $$
+  select exists (
+    select 1 from public.qms_authority_assignments a
+    join public.tenants t on t.id = a.tenant_id and t.status = 'active'
+    join public.tenant_memberships m on m.tenant_id = a.tenant_id
+      and lower(trim(m.user_email)) = a.user_email and m.membership_status = 'active'
+    join auth.users u on u.id = auth.uid() and lower(trim(u.email)) = a.user_email
+    where a.tenant_id = p_tenant_id and a.role_code = p_role_code
+      and a.user_email = lower(trim(auth.jwt()->>'email'))
+      and (not t.is_internal or exists (
+        select 1 from public.user_roles r
+        where lower(trim(r.user_email)) = a.user_email and r.account_status = 'active'
+      ))
+  );
+$$;
+revoke all on function public.qualisphere_has_qms_authority(uuid,text) from public, anon;
+grant execute on function public.qualisphere_has_qms_authority(uuid,text) to authenticated;
+
+create policy qms_authority_assignments_read on public.qms_authority_assignments
+for select to authenticated using (
+  (role_code = 'qms_administrator' and public.qualisphere_is_company_admin(tenant_id))
+  or (role_code = 'training_coordinator' and public.qualisphere_has_qms_authority(tenant_id,'qms_administrator'))
+  or (user_email = lower(trim(auth.jwt()->>'email')) and public.qualisphere_has_qms_authority(tenant_id,role_code))
+);
+
+create function public.qualisphere_set_qms_authority(
+  p_tenant_id uuid, p_user_email text, p_role_code text, p_grant boolean
+)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare
+  actor text := lower(trim(auth.jwt()->>'email'));
+  target text := lower(trim(p_user_email));
+begin
+  if not exists(select 1 from auth.users u where u.id=auth.uid() and lower(trim(u.email))=actor) then
+    raise exception 'Sign in before changing QMS authority.';
+  end if;
+  if p_role_code is null or p_role_code not in ('qms_administrator','training_coordinator')
+      or p_grant is null or coalesce(target,'')='' then
+    raise exception 'Select an employee and valid QMS role.';
+  end if;
+
+  perform 1 from public.tenants t where t.id=p_tenant_id and t.status='active' for update;
+  if not found then raise exception 'Select an active company.'; end if;
+  if p_role_code='qms_administrator' then
+    if not public.qualisphere_is_company_admin(p_tenant_id) then
+      raise exception 'Company Administrator access is required.';
+    end if;
+    if exists(select 1 from public.tenants t where t.id=p_tenant_id and t.is_internal)
+      and not exists(select 1 from public.user_roles r where lower(trim(r.user_email))=actor
+        and r.account_status='active') then
+      raise exception 'Active Internal employee status is required.';
+    end if;
+  elsif not public.qualisphere_has_qms_authority(p_tenant_id,'qms_administrator') then
+    raise exception 'QMS Administrator access is required.';
+  end if;
+
+  if not p_grant then
+    delete from public.qms_authority_assignments
+    where tenant_id=p_tenant_id and user_email=target and role_code=p_role_code;
+    return;
+  end if;
+
+  if not exists (
+    select 1 from public.tenant_memberships m join public.tenants t on t.id=m.tenant_id
+    where m.tenant_id=p_tenant_id and lower(trim(m.user_email))=target and m.membership_status='active'
+      and (not t.is_internal or exists(select 1 from public.user_roles r
+        where lower(trim(r.user_email))=target and r.account_status='active'))
+  ) then raise exception 'Select an active employee in this company.'; end if;
+
+  insert into public.qms_authority_assignments(tenant_id,user_email,role_code,assigned_by)
+  values(p_tenant_id,target,p_role_code,actor)
+  on conflict (tenant_id,user_email,role_code) do nothing;
+end;
+$$;
+revoke all on function public.qualisphere_set_qms_authority(uuid,text,text,boolean) from public, anon;
+grant execute on function public.qualisphere_set_qms_authority(uuid,text,text,boolean) to authenticated;
+
+create or replace function public.qualisphere_training_is_coordinator(p_tenant uuid)
+returns boolean
+language sql
+stable security definer
+set search_path = ''
+as $$
+  select auth.uid() is not null
+    and exists (
+      select 1
+      from public.tenants t
+      join public.tenant_memberships m on m.tenant_id = t.id
+      where t.id = p_tenant and t.status = 'active'
+        and m.membership_status = 'active'
+        and lower(m.user_email) = lower(auth.jwt()->>'email')
+        and (
+          public.qualisphere_has_qms_authority(p_tenant, 'qms_administrator')
+          or public.qualisphere_has_qms_authority(p_tenant, 'training_coordinator')
+          or exists (
+            select 1
+            from public.tenant_user_role_assignments a
+            join public.customer_roles r on r.id = a.role_id and r.tenant_id = a.tenant_id
+            where a.tenant_id = t.id and lower(a.user_email) = lower(m.user_email)
+              and a.is_active and r.is_active
+              and lower(r.role_name) in (
+                'training coordinator', 'training administrator', 'document control coordinator',
+                'administrator', 'vp quality'
+              )
+          )
+          or (
+            t.is_internal and exists (
+              select 1 from public.user_roles ur
+              where lower(ur.user_email) = lower(m.user_email) and ur.account_status = 'active'
+                and (
+                  lower(ur.role) in ('admin', 'training_admin', 'vp_quality')
+                  or exists (
+                    select 1 from public.user_security_roles sr
+                    where lower(sr.user_email) = lower(m.user_email)
+                      and sr.role_code in ('training_coordinator', 'training_administrator', 'document_control_coordinator')
+                  )
+                )
+            )
+          )
+        )
+    );
+$$;
+
+notify pgrst, 'reload schema';
