@@ -648,7 +648,7 @@ export default function TrainingManagementPage() {
   const verifySupervisor = async (assignment: TrainingAssignment) => {
     if (!canManage) {
       alert(
-        "Only training admin, quality, approver, admin, or VP Quality can verify training."
+        "Training coordination authority is required to verify training."
       );
       return;
     }

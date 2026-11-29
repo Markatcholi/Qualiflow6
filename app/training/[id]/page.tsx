@@ -105,12 +105,7 @@ export default function TrainingAssignmentDetailPage() {
     window.open(result.data.signedUrl, "_blank", "noopener,noreferrer");
   };
 
-  const canManage =
-    userRole === "admin" ||
-    userRole === "approver" ||
-    userRole === "vp_quality" ||
-    userRole === "quality" ||
-    userRole === "training_admin";
+  const canManage = isTrainingCoordinator;
 
   const isAssignedUser = useMemo(() => {
     return normalizeEmail(assignment?.assigned_to_email) === normalizeEmail(userEmail);
@@ -165,15 +160,12 @@ export default function TrainingAssignmentDetailPage() {
       .maybeSingle();
 
     setUserRole(data?.role || "user");
-    const { data: tenant } = await supabase.rpc("qualisphere_resolve_training_tenant");
-    if (tenant) {
-      const { data: permitted } = await supabase.rpc("qualisphere_training_is_coordinator", { p_tenant: tenant });
-      setIsTrainingCoordinator(permitted === true);
-    } else setIsTrainingCoordinator(false);
+
   };
 
   const fetchData = async () => {
     setLoading(true);
+    setIsTrainingCoordinator(false);
     await fetchUser();
 
     const assignmentRes = await supabase
@@ -190,6 +182,12 @@ export default function TrainingAssignmentDetailPage() {
 
     const loadedAssignment = assignmentRes.data as TrainingAssignment | null;
     setAssignment(loadedAssignment);
+    if (loadedAssignment?.tenant_id) {
+      const { data: permitted } = await supabase.rpc("qualisphere_training_is_coordinator", {
+        p_tenant: loadedAssignment.tenant_id,
+      });
+      setIsTrainingCoordinator(permitted === true);
+    }
     setTrainingComments(loadedAssignment?.training_comments || "");
     setEvidenceFile(null);
 
@@ -339,7 +337,7 @@ export default function TrainingAssignmentDetailPage() {
     if (!assignment) return;
 
     if (!canManage) {
-      alert("Only training admin, quality, approver, admin, or VP Quality can verify training.");
+      alert("Training coordination authority is required to verify training.");
       return;
     }
 

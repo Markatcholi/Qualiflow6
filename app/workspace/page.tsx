@@ -70,6 +70,7 @@ export default function HomePage() {
   const [activeTenantId, setActiveTenantId] = useState("");
   const [isInternalTenant, setIsInternalTenant] = useState(false);
   const [isCompanyAdministrator, setIsCompanyAdministrator] = useState(false);
+  const [isQmsAdministrator, setIsQmsAdministrator] = useState(false);
   const [enabledModules, setEnabledModules] = useState<Set<string>>(new Set());
   const [workItems, setWorkItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -148,6 +149,7 @@ export default function HomePage() {
 
       const [
         companyAdminResponse,
+        qmsAdminResponse,
         roleAssignmentResponse,
         moduleResponse,
         taskResponse,
@@ -156,6 +158,7 @@ export default function HomePage() {
         legacyRoleResponse,
       ] = await Promise.all([
         supabase.rpc("qualisphere_is_company_admin", { p_tenant_id: tenantId }),
+        supabase.rpc("qualisphere_has_qms_authority", { p_tenant_id: tenantId, p_role_code: "qms_administrator" }),
         supabase
           .from("tenant_user_role_assignments")
           .select("role_id,customer_roles(role_name,is_active)")
@@ -192,6 +195,7 @@ export default function HomePage() {
 
       const companyAdminAuthority = companyAdminResponse.data === true;
       setIsCompanyAdministrator(companyAdminAuthority);
+      setIsQmsAdministrator(qmsAdminResponse.data === true);
 
       const roleNames = (roleAssignmentResponse.data || [])
         .map((assignment: any) => {
@@ -225,7 +229,10 @@ export default function HomePage() {
 
       let rawAssignedTasks = taskResponse.data || [];
       const internalCoordinatorRole = internalTenant ? await supabase.from("user_security_roles").select("role_code").ilike("user_email",userEmail).eq("role_code","document_control_coordinator").limit(1) : null;
-      if(roleNames.some((name:string)=>name.trim().toLowerCase()==="document control coordinator") || Boolean(internalTenant && !internalCoordinatorRole?.error && internalCoordinatorRole?.data?.length)){
+      const explicitDocumentCoordination = await supabase.rpc("qualisphere_can_coordinate_module", {
+        p_tenant_id: tenantId, p_module_code: "controlled_documents",
+      });
+      if(explicitDocumentCoordination.data === true || roleNames.some((name:string)=>name.trim().toLowerCase()==="document control coordinator") || Boolean(internalTenant && !internalCoordinatorRole?.error && internalCoordinatorRole?.data?.length)){
         const shared=await supabase.from("approval_tasks").select("*").in("task_type",["dci_administrative_review","dci_post_approval_coordination"]).eq("required_function","Document Control Coordinator").is("assigned_to_email",null).eq("status","pending").order("created_at",{ascending:true});
         if(!shared.error&&shared.data?.length){
           const ids=shared.data.map((x:any)=>x.entity_id).filter(Boolean);
@@ -567,7 +574,8 @@ export default function HomePage() {
     );
   }
 
-  const administrationItems = isInternalTenant && legacyInternalAdmin
+  const administrationItems = [
+    ...(isInternalTenant && legacyInternalAdmin
     ? [
         { label: "Master Data", href: "/admin/master-data" },
         { label: "Approval Matrix", href: "/approval-matrix" },
@@ -581,7 +589,10 @@ export default function HomePage() {
           { label: "Company Settings", href: "/company-administration/settings" },
           { label: "NCMR Risk & CAPA Governance", href: "/company-administration/ncmr-risk-governance" },
         ]
-      : [];
+      : []),
+    ...(isCompanyAdministrator || isQmsAdministrator
+      ? [{ label: "QMS Administration", href: "/qms-administration" }] : []),
+  ];
 
   return (
     <main style={pageStyle}>
