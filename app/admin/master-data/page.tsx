@@ -1,5 +1,6 @@
 "use client";
 
+import MasterDataSection from "../../../components/MasterDataSection";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { supabase } from "../../../lib/supabaseClient";
@@ -911,13 +912,6 @@ export default function MasterDataPage() {
   const roleLabel = (roleCode: string) =>
     securityRoles.find((role) => role.code === roleCode)?.label || roleCode;
 
-  const sectionStyle: React.CSSProperties = {
-    border: "1px solid #ccc",
-    padding: "16px",
-    marginBottom: "20px",
-    borderRadius: "8px",
-  };
-
   const inputStyle: React.CSSProperties = {
     padding: "8px",
     marginRight: "8px",
@@ -967,243 +961,249 @@ export default function MasterDataPage() {
       <p><strong>Logged-in Email:</strong> {userEmail}</p>
       <p><strong>Your Role:</strong> {userRole}</p>
 
-      {tenantId ? <TrainingConfigurationManager tenantId={tenantId} /> : null}
-      {tenantId ? <TrainingMatrixMasterData tenantId={tenantId} /> : null}
-      {tenantId ? <DocumentImpactAreaConfigurationManager tenantId={tenantId} /> : null}
+      {tenantId ? <MasterDataSection title="Training Configuration"><TrainingConfigurationManager tenantId={tenantId} /></MasterDataSection> : null}
+      {tenantId ? <MasterDataSection title="Training Matrix"><TrainingMatrixMasterData tenantId={tenantId} /></MasterDataSection> : null}
+      {tenantId ? <MasterDataSection title="Controlled Document Impact Assessment Areas"><DocumentImpactAreaConfigurationManager tenantId={tenantId} /></MasterDataSection> : null}
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
-          gap: "16px",
-          marginTop: "20px",
-          marginBottom: "24px",
-        }}
-      >
+      <MasterDataSection title="Company Settings and Governance">
         <div
           style={{
-            border: "1px solid #d1d5db",
-            borderRadius: "12px",
-            padding: "20px",
-            background: "#f8fafc",
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+            gap: "16px",
+            marginTop: "20px",
+            marginBottom: "24px",
           }}
         >
           <div
             style={{
-              fontSize: "12px",
-              fontWeight: 800,
-              color: "#6b7280",
-              letterSpacing: "0.08em",
-              marginBottom: "8px",
+              border: "1px solid #d1d5db",
+              borderRadius: "12px",
+              padding: "20px",
+              background: "#f8fafc",
             }}
           >
-            ENTERPRISE GOVERNANCE
+            <div
+              style={{
+                fontSize: "12px",
+                fontWeight: 800,
+                color: "#6b7280",
+                letterSpacing: "0.08em",
+                marginBottom: "8px",
+              }}
+            >
+              ENTERPRISE GOVERNANCE
+            </div>
+
+            <h2 style={{ marginTop: 0 }}>Company Settings</h2>
+
+            <p style={{ color: "#4b5563" }}>
+              Configure notifications, overdue governance, SLA aging,
+              dashboards, and enterprise workflow defaults.
+            </p>
+
+            <Link
+              href="/admin/company-settings"
+              style={{
+                display: "inline-block",
+                marginTop: "10px",
+                background: "#2563eb",
+                color: "white",
+                padding: "10px 14px",
+                borderRadius: "8px",
+                textDecoration: "none",
+                fontWeight: 700,
+              }}
+            >
+              Open Company Settings
+            </Link>
           </div>
 
-          <h2 style={{ marginTop: 0 }}>Company Settings</h2>
-
-          <p style={{ color: "#4b5563" }}>
-            Configure notifications, overdue governance, SLA aging,
-            dashboards, and enterprise workflow defaults.
-          </p>
-
-          <Link
-            href="/admin/company-settings"
-            style={{
-              display: "inline-block",
-              marginTop: "10px",
-              background: "#2563eb",
-              color: "white",
-              padding: "10px 14px",
-              borderRadius: "8px",
-              textDecoration: "none",
-              fontWeight: 700,
-            }}
-          >
-            Open Company Settings
-          </Link>
-        </div>
-
-        <div
-          style={{
-            border: "1px solid #d1d5db",
-            borderRadius: "12px",
-            padding: "20px",
-            background: "#f8fafc",
-          }}
-        >
           <div
             style={{
-              fontSize: "12px",
-              fontWeight: 800,
-              color: "#6b7280",
-              letterSpacing: "0.08em",
-              marginBottom: "8px",
+              border: "1px solid #d1d5db",
+              borderRadius: "12px",
+              padding: "20px",
+              background: "#f8fafc",
             }}
           >
-            MODULE RELEASE GOVERNANCE
+            <div
+              style={{
+                fontSize: "12px",
+                fontWeight: 800,
+                color: "#6b7280",
+                letterSpacing: "0.08em",
+                marginBottom: "8px",
+              }}
+            >
+              MODULE RELEASE GOVERNANCE
+            </div>
+
+            <h2 style={{ marginTop: 0 }}>Module Release Management</h2>
+
+            <p style={{ color: "#4b5563" }}>
+              Review controlled QualiSphere module releases, release metadata,
+              open-record migration impact, and closed legacy-record populations.
+              NCMR is the first module onboarded to this enterprise release framework.
+            </p>
+
+            <Link
+              href="/admin/module-releases"
+              style={{
+                display: "inline-block",
+                marginTop: "10px",
+                background: "#b45309",
+                color: "white",
+                padding: "10px 14px",
+                borderRadius: "8px",
+                textDecoration: "none",
+                fontWeight: 700,
+              }}
+            >
+              Open Module Release Management
+            </Link>
           </div>
 
-          <h2 style={{ marginTop: 0 }}>Module Release Management</h2>
-
-          <p style={{ color: "#4b5563" }}>
-            Review controlled QualiSphere module releases, release metadata,
-            open-record migration impact, and closed legacy-record populations.
-            NCMR is the first module onboarded to this enterprise release framework.
-          </p>
-
-          <Link
-            href="/admin/module-releases"
-            style={{
-              display: "inline-block",
-              marginTop: "10px",
-              background: "#b45309",
-              color: "white",
-              padding: "10px 14px",
-              borderRadius: "8px",
-              textDecoration: "none",
-              fontWeight: 700,
-            }}
-          >
-            Open Module Release Management
-          </Link>
-        </div>
-
-        <div
-          style={{
-            border: "1px solid #d1d5db",
-            borderRadius: "12px",
-            padding: "20px",
-            background: "#f8fafc",
-          }}
-        >
           <div
             style={{
-              fontSize: "12px",
-              fontWeight: 800,
-              color: "#6b7280",
-              letterSpacing: "0.08em",
-              marginBottom: "8px",
+              border: "1px solid #d1d5db",
+              borderRadius: "12px",
+              padding: "20px",
+              background: "#f8fafc",
             }}
           >
-            RISK & CAPA GOVERNANCE
+            <div
+              style={{
+                fontSize: "12px",
+                fontWeight: 800,
+                color: "#6b7280",
+                letterSpacing: "0.08em",
+                marginBottom: "8px",
+              }}
+            >
+              RISK & CAPA GOVERNANCE
+            </div>
+
+            <h2 style={{ marginTop: 0 }}>NCMR Risk & CAPA Governance</h2>
+
+            <p style={{ color: "#4b5563" }}>
+              Configure the version-controlled automatic NCMR risk matrix and CAPA
+              governance rules. Activated versions are immutable and future changes
+              require a new controlled version.
+            </p>
+
+            <Link
+              href="/admin/ncmr-risk-governance"
+              style={{
+                display: "inline-block",
+                marginTop: "10px",
+                background: "#0f766e",
+                color: "white",
+                padding: "10px 14px",
+                borderRadius: "8px",
+                textDecoration: "none",
+                fontWeight: 700,
+              }}
+            >
+              Open Risk & CAPA Governance
+            </Link>
           </div>
 
-          <h2 style={{ marginTop: 0 }}>NCMR Risk & CAPA Governance</h2>
-
-          <p style={{ color: "#4b5563" }}>
-            Configure the version-controlled automatic NCMR risk matrix and CAPA
-            governance rules. Activated versions are immutable and future changes
-            require a new controlled version.
-          </p>
-
-          <Link
-            href="/admin/ncmr-risk-governance"
-            style={{
-              display: "inline-block",
-              marginTop: "10px",
-              background: "#0f766e",
-              color: "white",
-              padding: "10px 14px",
-              borderRadius: "8px",
-              textDecoration: "none",
-              fontWeight: 700,
-            }}
-          >
-            Open Risk & CAPA Governance
-          </Link>
-        </div>
-
-        <div
-          style={{
-            border: "1px solid #d1d5db",
-            borderRadius: "12px",
-            padding: "20px",
-            background: "#f8fafc",
-          }}
-        >
           <div
             style={{
-              fontSize: "12px",
-              fontWeight: 800,
-              color: "#6b7280",
-              letterSpacing: "0.08em",
-              marginBottom: "8px",
+              border: "1px solid #d1d5db",
+              borderRadius: "12px",
+              padding: "20px",
+              background: "#f8fafc",
             }}
           >
-            ACCESS GOVERNANCE
+            <div
+              style={{
+                fontSize: "12px",
+                fontWeight: 800,
+                color: "#6b7280",
+                letterSpacing: "0.08em",
+                marginBottom: "8px",
+              }}
+            >
+              ACCESS GOVERNANCE
+            </div>
+
+            <h2 style={{ marginTop: 0 }}>User Administration</h2>
+
+            <p style={{ color: "#4b5563" }}>
+              Maintain user profiles, job titles, departments, account status, and module access.
+            </p>
+
+            <a
+              href="#user-administration"
+              onClick={() => {
+                const section = document.getElementById("user-administration");
+                if (section instanceof HTMLDetailsElement) section.open = true;
+              }}
+              style={{
+                display: "inline-block",
+                marginTop: "10px",
+                background: "#7c3aed",
+                color: "white",
+                padding: "10px 14px",
+                borderRadius: "8px",
+                textDecoration: "none",
+                fontWeight: 700,
+              }}
+            >
+              Open User Administration
+            </a>
           </div>
 
-          <h2 style={{ marginTop: 0 }}>User Administration</h2>
-
-          <p style={{ color: "#4b5563" }}>
-            Maintain user profiles, job titles, departments, account status, and module access.
-          </p>
-
-          <a
-            href="#user-administration"
-            style={{
-              display: "inline-block",
-              marginTop: "10px",
-              background: "#7c3aed",
-              color: "white",
-              padding: "10px 14px",
-              borderRadius: "8px",
-              textDecoration: "none",
-              fontWeight: 700,
-            }}
-          >
-            Open User Administration
-          </a>
-        </div>
-
-        <div
-          style={{
-            border: "1px solid #d1d5db",
-            borderRadius: "12px",
-            padding: "20px",
-            background: "#f8fafc",
-          }}
-        >
           <div
             style={{
-              fontSize: "12px",
-              fontWeight: 800,
-              color: "#6b7280",
-              letterSpacing: "0.08em",
-              marginBottom: "8px",
+              border: "1px solid #d1d5db",
+              borderRadius: "12px",
+              padding: "20px",
+              background: "#f8fafc",
             }}
           >
-            APPROVAL GOVERNANCE
+            <div
+              style={{
+                fontSize: "12px",
+                fontWeight: 800,
+                color: "#6b7280",
+                letterSpacing: "0.08em",
+                marginBottom: "8px",
+              }}
+            >
+              APPROVAL GOVERNANCE
+            </div>
+
+            <h2 style={{ marginTop: 0 }}>Approval Matrix Templates</h2>
+
+            <p style={{ color: "#4b5563" }}>
+              Create and maintain reusable approval matrix templates for
+              Document Control, Change Control, CAPA, Audit, and Training workflows.
+            </p>
+
+            <Link
+              href="/admin/approval-matrix"
+              style={{
+                display: "inline-block",
+                marginTop: "10px",
+                background: "#111827",
+                color: "white",
+                padding: "10px 14px",
+                borderRadius: "8px",
+                textDecoration: "none",
+                fontWeight: 700,
+              }}
+            >
+              Open Approval Matrix Templates
+            </Link>
           </div>
-
-          <h2 style={{ marginTop: 0 }}>Approval Matrix Templates</h2>
-
-          <p style={{ color: "#4b5563" }}>
-            Create and maintain reusable approval matrix templates for
-            Document Control, Change Control, CAPA, Audit, and Training workflows.
-          </p>
-
-          <Link
-            href="/admin/approval-matrix"
-            style={{
-              display: "inline-block",
-              marginTop: "10px",
-              background: "#111827",
-              color: "white",
-              padding: "10px 14px",
-              borderRadius: "8px",
-              textDecoration: "none",
-              fontWeight: 700,
-            }}
-          >
-            Open Approval Matrix Templates
-          </Link>
         </div>
-      </div>
 
-      <div id="user-administration" style={sectionStyle}>
-        <h2>User Administration</h2>
+      </MasterDataSection>
+
+      <MasterDataSection id="user-administration" title="User Administration">
         <div style={{padding:16,border:"1px solid #d1d5db",borderRadius:8,marginBottom:16}}>
           <h3>Company Administrators</h3>
           <p>Company authority is separate from QMS module roles and platform administration. Appoint another administrator before removing your own authority.</p>
@@ -1400,10 +1400,9 @@ export default function MasterDataPage() {
           <p><strong>CAPA Reviewer:</strong> Assigned per approval gate through the CAPA approval matrix or manual approver selection.</p>
           <p><strong>Task Owner:</strong> Assigned to individual implementation tasks.</p>
         </div>
-      </div>
+</MasterDataSection>
 
-      <div style={sectionStyle}>
-        <h2>Product Part Master</h2>
+      <MasterDataSection title="Product Part Master">
         <p style={{ color: "#4b5563" }}>
           Maintain the controlled Part Number and Part Description used to auto-populate product information across QualiSphere workflows.
         </p>
@@ -1515,50 +1514,44 @@ export default function MasterDataPage() {
             </tbody>
           </table>
         </div>
-      </div>
+</MasterDataSection>
 
-      <div style={sectionStyle}>
-        <h2>Dispositions</h2>
+      <MasterDataSection title="Dispositions">
         <input value={newDispositionCode} onChange={(e) => setNewDispositionCode(e.target.value)} placeholder="Code" style={inputStyle} />
         <input value={newDispositionLabel} onChange={(e) => setNewDispositionLabel(e.target.value)} placeholder="Label" style={inputStyle} />
         <button onClick={() => insertSimple("md_dispositions", newDispositionCode, newDispositionLabel, () => { setNewDispositionCode(""); setNewDispositionLabel(""); })}>Add</button>
         <ul>{dispositions.map((item) => <li key={item.id}>{item.code} — {item.label} <button onClick={() => deleteSimple("md_dispositions", item.id)}>Delete</button></li>)}</ul>
-      </div>
+</MasterDataSection>
 
-      <div style={sectionStyle}>
-        <h2>Detection Sources</h2>
+      <MasterDataSection title="Detection Sources">
         <input value={newDetectionCode} onChange={(e) => setNewDetectionCode(e.target.value)} placeholder="Code" style={inputStyle} />
         <input value={newDetectionLabel} onChange={(e) => setNewDetectionLabel(e.target.value)} placeholder="Label" style={inputStyle} />
         <button onClick={() => insertSimple("md_detection_sources", newDetectionCode, newDetectionLabel, () => { setNewDetectionCode(""); setNewDetectionLabel(""); })}>Add</button>
         <ul>{detectionSources.map((item) => <li key={item.id}>{item.code} — {item.label} <button onClick={() => deleteSimple("md_detection_sources", item.id)}>Delete</button></li>)}</ul>
-      </div>
+</MasterDataSection>
 
-      <div style={sectionStyle}>
-        <h2>Departments</h2>
+      <MasterDataSection title="Departments">
         <input value={newDepartmentCode} onChange={(e) => setNewDepartmentCode(e.target.value)} placeholder="Code" style={inputStyle} />
         <input value={newDepartmentLabel} onChange={(e) => setNewDepartmentLabel(e.target.value)} placeholder="Label" style={inputStyle} />
         <button onClick={() => insertSimple("md_departments", newDepartmentCode, newDepartmentLabel, () => { setNewDepartmentCode(""); setNewDepartmentLabel(""); })}>Add</button>
         <ul>{departments.map((item) => <li key={item.id}>{item.code} — {item.label} <button onClick={() => deleteSimple("md_departments", item.id)}>Delete</button></li>)}</ul>
-      </div>
+</MasterDataSection>
 
-      <div style={sectionStyle}>
-        <h2>Material Statuses</h2>
+      <MasterDataSection title="Material Statuses">
         <input value={newMaterialCode} onChange={(e) => setNewMaterialCode(e.target.value)} placeholder="Code" style={inputStyle} />
         <input value={newMaterialLabel} onChange={(e) => setNewMaterialLabel(e.target.value)} placeholder="Label" style={inputStyle} />
         <button onClick={() => insertSimple("md_material_statuses", newMaterialCode, newMaterialLabel, () => { setNewMaterialCode(""); setNewMaterialLabel(""); })}>Add</button>
         <ul>{materialStatuses.map((item) => <li key={item.id}>{item.code} — {item.label} <button onClick={() => deleteSimple("md_material_statuses", item.id)}>Delete</button></li>)}</ul>
-      </div>
+</MasterDataSection>
 
-      <div style={sectionStyle}>
-        <h2>Defect Categories</h2>
+      <MasterDataSection title="Defect Categories">
         <input value={newDefectCategoryCode} onChange={(e) => setNewDefectCategoryCode(e.target.value)} placeholder="Code" style={inputStyle} />
         <input value={newDefectCategoryLabel} onChange={(e) => setNewDefectCategoryLabel(e.target.value)} placeholder="Label" style={inputStyle} />
         <button onClick={() => insertSimple("md_defect_categories", newDefectCategoryCode, newDefectCategoryLabel, () => { setNewDefectCategoryCode(""); setNewDefectCategoryLabel(""); })}>Add</button>
         <ul>{defectCategories.map((item) => <li key={item.id}>{item.code} — {item.label} <button onClick={() => deleteSimple("md_defect_categories", item.id)}>Delete</button></li>)}</ul>
-      </div>
+</MasterDataSection>
 
-      <div style={sectionStyle}>
-        <h2>Defect Subcategories</h2>
+      <MasterDataSection title="Defect Subcategories">
         <select value={newDefectSubcategoryCategoryCode} onChange={(e) => setNewDefectSubcategoryCategoryCode(e.target.value)} style={inputStyle}>
           <option value="">Select category</option>
           {defectCategories.map((item) => <option key={item.id} value={item.code}>{item.label}</option>)}
@@ -1567,19 +1560,17 @@ export default function MasterDataPage() {
         <input value={newDefectSubcategoryLabel} onChange={(e) => setNewDefectSubcategoryLabel(e.target.value)} placeholder="Label" style={inputStyle} />
         <button onClick={insertDefectSubcategory}>Add</button>
         <ul>{defectSubcategories.map((item) => <li key={item.id}>{item.category_code} — {item.code} — {item.label} <button onClick={() => deleteDefectSubcategory(item.id)}>Delete</button></li>)}</ul>
-      </div>
+</MasterDataSection>
 
-      <div style={sectionStyle}>
-        <h2>OOS/OOT Rooms / Areas</h2>
+      <MasterDataSection title="OOS/OOT Rooms / Areas">
         <input value={newRoomCode} onChange={(e) => setNewRoomCode(e.target.value)} placeholder="Room code, e.g. CR-001" style={inputStyle} />
         <input value={newRoomLabel} onChange={(e) => setNewRoomLabel(e.target.value)} placeholder="Room label" style={inputStyle} />
         <input value={newRoomType} onChange={(e) => setNewRoomType(e.target.value)} placeholder="Room type, e.g. ISO 8" style={inputStyle} />
         <button onClick={insertRoom}>Add Room</button>
         <ul>{rooms.map((item) => <li key={item.id}>{item.code} — {item.label} — {item.room_type || "N/A"} <button onClick={() => deleteRoom(item.id)}>Delete</button></li>)}</ul>
-      </div>
+</MasterDataSection>
 
-      <div style={sectionStyle}>
-        <h2>OOS/OOT Equipment</h2>
+      <MasterDataSection title="OOS/OOT Equipment">
         <input value={newEquipmentId} onChange={(e) => setNewEquipmentId(e.target.value)} placeholder="Equipment ID" style={inputStyle} />
         <input value={newEquipmentName} onChange={(e) => setNewEquipmentName(e.target.value)} placeholder="Equipment name" style={inputStyle} />
         <input value={newEquipmentType} onChange={(e) => setNewEquipmentType(e.target.value)} placeholder="Equipment type" style={inputStyle} />
@@ -1589,10 +1580,9 @@ export default function MasterDataPage() {
         </select>
         <button onClick={insertEquipment}>Add Equipment</button>
         <ul>{equipment.map((item) => <li key={item.id}>{item.equipment_id} — {item.equipment_name} — {item.equipment_type || "N/A"} — Room: {item.room_code || "N/A"} <button onClick={() => deleteEquipment(item.id)}>Delete</button></li>)}</ul>
-      </div>
+</MasterDataSection>
 
-      <div style={sectionStyle}>
-        <h2>OOS/OOT Test Methods</h2>
+      <MasterDataSection title="OOS/OOT Test Methods">
         <input value={newMethodCode} onChange={(e) => setNewMethodCode(e.target.value)} placeholder="Method code" style={inputStyle} />
         <input value={newMethodLabel} onChange={(e) => setNewMethodLabel(e.target.value)} placeholder="Method label" style={inputStyle} />
         <select value={newMethodSource} onChange={(e) => setNewMethodSource(e.target.value)} style={selectStyle}>
@@ -1601,10 +1591,9 @@ export default function MasterDataPage() {
         <input value={newMethodUnit} onChange={(e) => setNewMethodUnit(e.target.value)} placeholder="Default unit, e.g. CFU/device" style={inputStyle} />
         <button onClick={insertTestMethod}>Add Test Method</button>
         <ul>{testMethods.map((item) => <li key={item.id}>{item.code} — {item.label} — Source: {item.investigation_source || "N/A"} — Unit: {item.default_unit || "N/A"} <button onClick={() => deleteTestMethod(item.id)}>Delete</button></li>)}</ul>
-      </div>
+</MasterDataSection>
 
-      <div style={sectionStyle}>
-        <h2>OOS/OOT Limits</h2>
+      <MasterDataSection title="OOS/OOT Limits">
         <select value={newLimitSource} onChange={(e) => setNewLimitSource(e.target.value)} style={selectStyle}>
           {investigationSources.map((source) => <option key={source} value={source}>{source}</option>)}
         </select>
@@ -1626,7 +1615,7 @@ export default function MasterDataPage() {
         <input value={newLimitUnit} onChange={(e) => setNewLimitUnit(e.target.value)} placeholder="Unit" style={inputStyle} />
         <button onClick={insertOosLimit}>Add Limit</button>
         <ul>{oosLimits.map((item) => <li key={item.id}>{item.investigation_source} — Method: {item.test_method_code} — Room: {item.room_code || "Any"} — Equipment: {item.equipment_id || "Any"} — Alert: {item.alert_limit || "N/A"} — Action: {item.action_limit || "N/A"} — Spec: {item.specification_limit || "N/A"} — Unit: {item.unit_of_measure || "N/A"} <button onClick={() => deleteOosLimit(item.id)}>Delete</button></li>)}</ul>
-      </div>
+</MasterDataSection>
 
       <div style={{ marginTop: "20px" }}>
         <a href="/dashboard">Back to Dashboard</a>
