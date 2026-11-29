@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
 
-const coordinatorRoles = [
+export const coordinatorRoles = [
   { code: "audit_coordinator", module: "audit_management", title: "Audit Coordinators" },
   { code: "capa_coordinator", module: "capa", title: "CAPA Coordinators" },
   { code: "change_control_coordinator", module: "change_control", title: "Change Control Coordinators" },
@@ -18,7 +18,16 @@ const coordinatorRoles = [
 type Authority = "qms_administrator" | typeof coordinatorRoles[number]["code"];
 type Assignment = { user_email: string; role_code: Authority };
 
-export default function QmsRoleAssignments({ tenantId }: { tenantId: string }) {
+type ModuleRole = { value: string; label: string };
+type Props = {
+  tenantId: string;
+  otherRoles?: ModuleRole[];
+  otherEmployees?: string[];
+  assignOtherRole?: (email: string, role: string) => Promise<void>;
+  onModuleAssignmentChanged?: () => Promise<void>;
+};
+
+export default function QmsRoleAssignments({ tenantId, otherRoles = [], otherEmployees = [], assignOtherRole, onModuleAssignmentChanged }: Props) {
   const [companyAdmin, setCompanyAdmin] = useState(false);
   const [qmsAdmin, setQmsAdmin] = useState(false);
   const [enabledModules, setEnabledModules] = useState<string[]>([]);
@@ -27,13 +36,17 @@ export default function QmsRoleAssignments({ tenantId }: { tenantId: string }) {
   const [selected, setSelected] = useState<Partial<Record<Authority, string>>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [moduleRole, setModuleRole] = useState("");
+  const [moduleEmployee, setModuleEmployee] = useState("");
   const [message, setMessage] = useState("");
 
   const loadAssignments = async (tenant: string) => {
-    const result = await supabase.from("qms_authority_assignments")
-      .select("user_email,role_code").eq("tenant_id", tenant).order("user_email");
-    if (result.error) throw result.error;
-    setAssignments((result.data || []) as Assignment[]);
+    const [admins, coordinators] = await Promise.all([
+      supabase.from("qms_authority_assignments").select("user_email,role_code").eq("tenant_id", tenant).order("user_email"),
+      supabase.rpc("qualisphere_list_module_coordinators", { p_tenant_id: tenant }),
+    ]);
+    if (admins.error || coordinators.error) throw admins.error || coordinators.error;
+    setAssignments([...(admins.data || []), ...(coordinators.data || [])] as Assignment[]);
   };
 
   useEffect(() => {
@@ -72,9 +85,12 @@ export default function QmsRoleAssignments({ tenantId }: { tenantId: string }) {
       if (error) throw error;
       setSelected(current => ({ ...current, [role]: "" }));
       await loadAssignments(tenantId);
+      if (role !== "qms_administrator") await onModuleAssignmentChanged?.();
       setMessage(grant ? "Role assigned." : "Role removed.");
+      return true;
     } catch (error) {
       setMessage((error as { message?: string })?.message || "Unable to update the role.");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -102,7 +118,33 @@ export default function QmsRoleAssignments({ tenantId }: { tenantId: string }) {
     );
   };
 
-  if (!loading && !companyAdmin && !qmsAdmin && !message) return null;
+  const availableCoordinators = qmsAdmin ? coordinatorRoles.filter(role => enabledModules.includes(role.module)) : [];
+  const coordinator = availableCoordinators.find(role => role.code === moduleRole);
+  const moduleOptions = [
+    ...otherRoles,
+    ...availableCoordinators.map(role => ({ value: role.code, label: role.title.slice(0, -1) })),
+  ].sort((left, right) => left.label.localeCompare(right.label));
+  const moduleCandidates = coordinator ? employees : otherEmployees;
+  const coordinatorAssignments = assignments.filter(row => row.role_code !== "qms_administrator");
+  const assignModuleRole = async () => {
+    if (coordinator) {
+      if (await updateAssignment(coordinator.code, moduleEmployee, true)) setModuleRole("");
+    } else if (assignOtherRole) {
+      setBusy(true);
+      setMessage("");
+      try {
+        await assignOtherRole(moduleEmployee, moduleRole);
+        setModuleRole("");
+        setMessage("Role assigned.");
+      } catch (error) {
+        setMessage((error as { message?: string })?.message || "Unable to assign module access.");
+      } finally {
+        setBusy(false);
+      }
+    }
+  };
+
+  if (!loading && !companyAdmin && !qmsAdmin && !message && !moduleOptions.length) return null;
 
   return (
     <section style={{ padding: 16, border: "1px solid #cbd5e1", borderRadius: 8, marginBottom: 16 }}>
@@ -110,10 +152,29 @@ export default function QmsRoleAssignments({ tenantId }: { tenantId: string }) {
       {loading && <p>Loading role assignments…</p>}
       {message && <p role="status">{message}</p>}
       {tenantId && companyAdmin && renderAssignments("qms_administrator", "QMS Administrators")}
-      {tenantId && qmsAdmin && coordinatorRoles.filter(role => enabledModules.includes(role.module))
-        .map(role => <details key={role.code}><summary>{role.title}</summary>
-          {renderAssignments(role.code, role.title)}
-        </details>)}
+      {moduleOptions.length > 0 && <section>
+        <h3>Assign Module Access</h3>
+        <label>Module access role{" "}
+          <select value={moduleRole} onChange={event => { setModuleRole(event.target.value); setModuleEmployee(""); }}>
+            <option value="">Select a role</option>
+            {moduleOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+        </label>{" "}
+        <label>Employee{" "}
+          <select value={moduleEmployee} onChange={event => setModuleEmployee(event.target.value)}>
+            <option value="">Select an employee</option>
+            {moduleCandidates.map(email => <option key={email} value={email}>{email}</option>)}
+          </select>
+        </label>{" "}
+        <button type="button" onClick={() => void assignModuleRole()} disabled={busy || !moduleEmployee || !moduleRole}>Assign Access</button>
+        {coordinatorAssignments.length > 0 && <details>
+          <summary>Coordinator assignments</summary>
+          <ul>{coordinatorAssignments.map(row => <li key={row.role_code + ":" + row.user_email}>
+            {row.user_email} · {coordinatorRoles.find(role => role.code === row.role_code)?.title.slice(0, -1)}{" "}
+            <button type="button" disabled={busy} onClick={() => void updateAssignment(row.role_code, row.user_email, false)}>Remove</button>
+          </li>)}</ul>
+        </details>}
+      </section>}
     </section>
   );
 }

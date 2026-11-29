@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../../../lib/supabaseClient";
 
+import QmsRoleAssignments, { coordinatorRoles } from "../../../components/QmsRoleAssignments";
 import EmployeeProfileForm from "../../../components/EmployeeProfileForm";
 import UserExcelImport from "../../../components/UserExcelImport";
 
@@ -57,14 +58,11 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
   const [newUserJobTitle, setNewUserJobTitle] = useState("");
   const [newUserDepartment, setNewUserDepartment] = useState("");
   const [newUserStatus, setNewUserStatus] = useState("active");
-  const [selectedUserEmail, setSelectedUserEmail] = useState("");
-  const [selectedRoleId, setSelectedRoleId] = useState("");
   const [newRoleName, setNewRoleName] = useState("");
   const [newRoleDescription, setNewRoleDescription] = useState("");
   const [sendingInvitation, setSendingInvitation] = useState("");
   const [invitationResults, setInvitationResults] = useState<Record<string,string>>({});
   const [savingUser, setSavingUser] = useState(false);
-  const [savingAssignment, setSavingAssignment] = useState(false);
   const [savingRole, setSavingRole] = useState(false);
 
   const actionButtonStyle: React.CSSProperties = { padding: "6px 10px", minHeight: 34, whiteSpace: "nowrap", cursor: "pointer" };
@@ -238,33 +236,13 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
     await load();
   };
 
-  const assignRole = async () => {
-    if (!selectedUserEmail || !selectedRoleId) {
-      setMessage("Select both a user and a module access role.");
-      return;
-    }
-
-    setSavingAssignment(true);
+  const assignRole = async (email: string, roleId: string) => {
     const { error } = await supabase.from("tenant_user_role_assignments").upsert(
-      {
-        tenant_id: tenantId,
-        user_email: selectedUserEmail,
-        role_id: selectedRoleId,
-        is_active: true,
-        assigned_by: administratorEmail,
-        assigned_at: new Date().toISOString(),
-      },
+      { tenant_id: tenantId, user_email: email, role_id: roleId, is_active: true,
+        assigned_by: administratorEmail, assigned_at: new Date().toISOString() },
       { onConflict: "tenant_id,user_email,role_id" }
     );
-    setSavingAssignment(false);
-
-    if (error) {
-      setMessage(error.message);
-      return;
-    }
-
-    setSelectedRoleId("");
-    setMessage("Module access role assigned successfully.");
+    if (error) throw error;
     await load();
   };
 
@@ -297,6 +275,13 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
         </div>
       ) : null}
 
+      <QmsRoleAssignments key={tenantId} tenantId={tenantId}
+        otherRoles={roles.filter(role => role.is_active && !coordinatorRoles.some(coordinator =>
+          coordinator.title.slice(0, -1).toLowerCase() === role.role_name.trim().toLowerCase()))
+          .map(role => ({ value: role.id, label: role.role_name }))}
+        otherEmployees={users.filter(user => user.account_status === "active").map(user => user.user_email)}
+        assignOtherRole={assignRole} onModuleAssignmentChanged={load} />
+
       <section style={{padding:16,border:"1px solid #cbd5e1",borderRadius:8,marginBottom:20}}>
         <h3 style={{marginTop:0}}>Company Administrators</h3>
         <p>Company Administrators manage this company's settings, employees, access and invitations. Assigning a QMS role named Administrator does not grant this authority.</p>
@@ -318,21 +303,6 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
         onChange={v=>{setNewUserFullName(v.fullName);setNewUserEmail(v.email);setNewUserJobTitle(v.jobTitle);setNewUserDepartment(v.department);setNewUserManagerEmail(v.managerEmail);setNewUserStatus(v.status);}}
         onSave={()=>void saveUser()} saving={savingUser} managers={managers}
       />
-
-      <h3 style={{ marginTop: 24 }}>Assign Module Access</h3>
-      <select value={selectedUserEmail} onChange={(e) => setSelectedUserEmail(e.target.value)} style={selectStyle}>
-        <option value="">Select user</option>
-        {users.filter((user) => user.account_status === "active").map((user) => (
-          <option key={user.id} value={user.user_email}>{user.user_email}</option>
-        ))}
-      </select>
-      <select value={selectedRoleId} onChange={(e) => setSelectedRoleId(e.target.value)} style={{ ...selectStyle, minWidth: 300 }}>
-        <option value="">Select module access role</option>
-        {roles.filter((role) => role.is_active).map((role) => (
-          <option key={role.id} value={role.id}>{role.role_name}</option>
-        ))}
-      </select>
-      <button onClick={assignRole} disabled={savingAssignment}>{savingAssignment ? "Assigning..." : "Assign Access"}</button>
 
       <details style={{ marginTop: 18, padding: 14, border: "1px solid #e5e7eb", borderRadius: 8, background: "#fafafa" }}>
         <summary style={{ cursor: "pointer", fontWeight: 700 }}>Manage Module Access Roles</summary>
@@ -385,7 +355,7 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
                         {userAssignments.map((assignment) => (
                           <span key={assignment.id} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#ede9fe", color: "#5b21b6", padding: "6px 8px", borderRadius: 999, fontWeight: 700 }}>
                             {roleNameForAssignment(assignment)}
-                            <button onClick={() => removeAssignment(assignment.id)} style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 900 }} title="Remove role">×</button>
+                            <button disabled={coordinatorRoles.some(role => role.title.slice(0, -1).toLowerCase() === roleNameForAssignment(assignment).trim().toLowerCase())} onClick={() => removeAssignment(assignment.id)} style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 900 }} title="Remove role">×</button>
                           </span>
                         ))}
                       </div>

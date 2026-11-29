@@ -1,6 +1,6 @@
 "use client";
 
-import QmsRoleAssignments from "../../../components/QmsRoleAssignments";
+import QmsRoleAssignments, { coordinatorRoles } from "../../../components/QmsRoleAssignments";
 import MasterDataSection from "../../../components/MasterDataSection";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -113,15 +113,12 @@ export default function MasterDataPage() {
   const [securityRoles, setSecurityRoles] = useState<SecurityRoleDefinition[]>([]);
   const [userDirectory, setUserDirectory] = useState<UserDirectoryItem[]>([]);
   const [userRoleAssignments, setUserRoleAssignments] = useState<UserRoleAssignment[]>([]);
-  const [selectedUserEmail, setSelectedUserEmail] = useState("");
-  const [selectedSecurityRole, setSelectedSecurityRole] = useState("");
   const [newUserEmail, setNewUserEmail] = useState("");
   const [newUserFullName, setNewUserFullName] = useState("");
   const [newUserManagerEmail, setNewUserManagerEmail] = useState("");
   const [newUserJobTitle, setNewUserJobTitle] = useState("");
   const [newUserDepartment, setNewUserDepartment] = useState("");
   const [newUserStatus, setNewUserStatus] = useState("active");
-  const [savingRoleAssignment, setSavingRoleAssignment] = useState(false);
   const [newAccessRoleLabel, setNewAccessRoleLabel] = useState("");
   const [newAccessRoleCategory, setNewAccessRoleCategory] = useState("General");
   const [newAccessRoleDescription, setNewAccessRoleDescription] = useState("");
@@ -796,35 +793,13 @@ export default function MasterDataPage() {
     await fetchUserAdministration();
   };
 
-  const assignSecurityRole = async () => {
-    if (!isRoleAdministrator) {
-      alert("Only an Administrator or VP Quality may assign security roles.");
-      return;
-    }
-
-    if (!selectedUserEmail || !selectedSecurityRole) {
-      alert("Select both a user and a security role.");
-      return;
-    }
-
-    setSavingRoleAssignment(true);
+  const assignSecurityRole = async (email: string, roleCode: string) => {
+    if (!isRoleAdministrator) throw new Error("Administrator access is required.");
     const { error } = await supabase.from("user_security_roles").upsert(
-      {
-        user_email: selectedUserEmail,
-        role_code: selectedSecurityRole,
-        assigned_by: userEmail,
-        assigned_at: new Date().toISOString(),
-      },
+      { user_email: email, role_code: roleCode, assigned_by: userEmail, assigned_at: new Date().toISOString() },
       { onConflict: "user_email,role_code" }
     );
-    setSavingRoleAssignment(false);
-
-    if (error) {
-      alert(error.message);
-      return;
-    }
-
-    setSelectedSecurityRole("");
+    if (error) throw error;
     await fetchUserAdministration();
   };
 
@@ -1217,7 +1192,12 @@ export default function MasterDataPage() {
       </MasterDataSection>
 
       <MasterDataSection id="user-administration" title="User Administration">
-        {(isCompanyAdministrator || isQmsAdministrator) && <QmsRoleAssignments key={tenantId} tenantId={tenantId} />}
+        {(isCompanyAdministrator || isQmsAdministrator || isRoleAdministrator) && <QmsRoleAssignments key={tenantId} tenantId={tenantId}
+          otherRoles={isRoleAdministrator ? securityRoles.filter(role => role.is_assignable !== false &&
+            !coordinatorRoles.some(coordinator => coordinator.code === role.code))
+            .map(role => ({ value: role.code, label: `${role.label} — ${role.category}${role.code === "administrator" ? " (legacy)" : ""}` })) : []}
+          otherEmployees={userDirectory.map(user => user.user_email)}
+          assignOtherRole={assignSecurityRole} onModuleAssignmentChanged={fetchUserAdministration} />}
         <div style={{padding:16,border:"1px solid #d1d5db",borderRadius:8,marginBottom:16}}>
           <h3>Company Administrators</h3>
           <p>Company authority is separate from QMS module roles and platform administration. Appoint another administrator before removing your own authority.</p>
@@ -1250,37 +1230,6 @@ export default function MasterDataPage() {
               onSave={()=>void addUserToDirectory()}
               managers={userDirectory.filter(u=>companyMembers.some(m=>m.user_email.toLowerCase()===u.user_email.toLowerCase()&&m.membership_status==="active")&&u.account_status==="active").map(u=>({email:u.user_email,name:u.full_name||u.job_title}))}
             />
-
-            <h3 style={{ marginTop: "24px" }}>Assign Module Access</h3>
-            <select
-              value={selectedUserEmail}
-              onChange={(event) => setSelectedUserEmail(event.target.value)}
-              style={selectStyle}
-            >
-              <option value="">Select user</option>
-              {userDirectory.map((user) => (
-                <option key={user.user_email} value={user.user_email}>
-                  {user.user_email}
-                </option>
-              ))}
-            </select>
-            <select
-              value={selectedSecurityRole}
-              onChange={(event) => setSelectedSecurityRole(event.target.value)}
-              style={selectStyle}
-            >
-              <option value="">Select module access role</option>
-              {securityRoles
-                .filter((role) => role.is_assignable !== false)
-                .map((role) => (
-                  <option key={role.code} value={role.code}>
-                    {role.label} — {role.category}{role.code === "administrator" ? " (legacy)" : ""}
-                  </option>
-                ))}
-            </select>
-            <button onClick={assignSecurityRole} disabled={savingRoleAssignment}>
-              {savingRoleAssignment ? "Assigning..." : "Assign Access"}
-            </button>
 
             <details style={{ marginTop: "18px", padding: "14px", border: "1px solid #e5e7eb", borderRadius: "8px", background: "#fafafa" }}>
               <summary style={{ cursor: "pointer", fontWeight: 700 }}>Manage Module Access Roles</summary>
@@ -1365,6 +1314,7 @@ export default function MasterDataPage() {
                             {roleLabel(assignment.role_code)}
                             {isRoleAdministrator ? (
                               <button
+                                disabled={coordinatorRoles.some(role => role.code === assignment.role_code)}
                                 onClick={() => removeSecurityRole(assignment.id)}
                                 style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 900 }}
                                 title="Remove role"
