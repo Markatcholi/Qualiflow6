@@ -5,14 +5,26 @@ import { useEffect, useState } from "react";
 import TrainingMethodsManager from "../../components/TrainingMethodsManager";
 import { supabase } from "../../lib/supabaseClient";
 
-type Authority = "qms_administrator" | "training_coordinator";
+const coordinatorRoles = [
+  { code: "audit_coordinator", module: "audit_management", title: "Audit Coordinators" },
+  { code: "capa_coordinator", module: "capa", title: "CAPA Coordinators" },
+  { code: "change_control_coordinator", module: "change_control", title: "Change Control Coordinators" },
+  { code: "complaint_coordinator", module: "complaints", title: "Complaint Coordinators" },
+  { code: "document_control_coordinator", module: "controlled_documents", title: "Document Control Coordinators" },
+  { code: "equipment_coordinator", module: "equipment", title: "Equipment Coordinators" },
+  { code: "ncmr_coordinator", module: "ncmr", title: "NCMR Coordinators" },
+  { code: "oos_oot_coordinator", module: "oos_oot", title: "OOS/OOT Coordinators" },
+  { code: "scar_coordinator", module: "scar", title: "SCAR Coordinators" },
+  { code: "training_coordinator", module: "training", title: "Training Coordinators" },
+] as const;
+type Authority = "qms_administrator" | typeof coordinatorRoles[number]["code"];
 type Assignment = { user_email: string; role_code: Authority };
 
 export default function QmsAdministrationPage() {
   const [tenantId, setTenantId] = useState("");
   const [companyAdmin, setCompanyAdmin] = useState(false);
   const [qmsAdmin, setQmsAdmin] = useState(false);
-  const [trainingEnabled, setTrainingEnabled] = useState(false);
+  const [enabledModules, setEnabledModules] = useState<string[]>([]);
   const [employees, setEmployees] = useState<string[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [selected, setSelected] = useState<Partial<Record<Authority, string>>>({});
@@ -43,7 +55,9 @@ export default function QmsAdministrationPage() {
       if (!company.data && !qms.data) throw new Error("Company Administrator or QMS Administrator access is required.");
       setCompanyAdmin(company.data === true);
       setQmsAdmin(qms.data === true);
-      setTrainingEnabled(internal.data?.is_internal === true || !!modules.data?.some(row => row.module_code === "training"));
+      setEnabledModules(internal.data?.is_internal === true
+        ? coordinatorRoles.map(role => role.module)
+        : (modules.data || []).map(row => String(row.module_code)));
       setEmployees((members.data || []).map(member => String(member.user_email).trim().toLowerCase()));
       await loadAssignments(tenant);
       setTenantId(tenant);
@@ -100,10 +114,11 @@ export default function QmsAdministrationPage() {
       {loading && <p>Loading QMS Administration…</p>}
       {message && <p role="status">{message}</p>}
       {tenantId && companyAdmin && renderAssignments("qms_administrator", "QMS Administrators")}
-      {tenantId && qmsAdmin && trainingEnabled && <>
-        {renderAssignments("training_coordinator", "Training Coordinators")}
-        <TrainingMethodsManager tenantId={tenantId} />
-      </>}
+      {tenantId && qmsAdmin && coordinatorRoles.filter(role => enabledModules.includes(role.module))
+        .map(role => <details key={role.code}><summary>{role.title}</summary>
+          {renderAssignments(role.code, role.title)}
+        </details>)}
+      {tenantId && qmsAdmin && enabledModules.includes("training") && <TrainingMethodsManager tenantId={tenantId} />}
     </main>
   );
 }

@@ -1,7 +1,7 @@
 create table public.qms_authority_assignments (
   tenant_id uuid not null references public.tenants(id),
   user_email text not null check (user_email = lower(trim(user_email))),
-  role_code text not null check (role_code in ('qms_administrator', 'training_coordinator')),
+  role_code text not null check (role_code in ('qms_administrator', 'audit_coordinator', 'capa_coordinator', 'change_control_coordinator', 'complaint_coordinator', 'document_control_coordinator', 'equipment_coordinator', 'ncmr_coordinator', 'oos_oot_coordinator', 'scar_coordinator', 'training_coordinator')),
   assigned_by text not null,
   assigned_at timestamptz not null default now(),
   primary key (tenant_id, user_email, role_code)
@@ -31,10 +31,51 @@ $$;
 revoke all on function public.qualisphere_has_qms_authority(uuid,text) from public, anon;
 grant execute on function public.qualisphere_has_qms_authority(uuid,text) to authenticated;
 
+create function public.qualisphere_qms_coordinator_module(p_role_code text)
+returns text language sql immutable set search_path = ''
+as $$
+  select roles.module_code
+  from (values
+      ('audit_coordinator', 'audit_management'),
+      ('capa_coordinator', 'capa'),
+      ('change_control_coordinator', 'change_control'),
+      ('complaint_coordinator', 'complaints'),
+      ('document_control_coordinator', 'controlled_documents'),
+      ('equipment_coordinator', 'equipment'),
+      ('ncmr_coordinator', 'ncmr'),
+      ('oos_oot_coordinator', 'oos_oot'),
+      ('scar_coordinator', 'scar'),
+      ('training_coordinator', 'training')
+  ) as roles(role_code,module_code)
+  where roles.role_code=p_role_code;
+$$;
+revoke all on function public.qualisphere_qms_coordinator_module(text) from public, anon, authenticated;
+
+create function public.qualisphere_can_coordinate_module(p_tenant_id uuid, p_module_code text)
+returns boolean language sql stable security definer set search_path = ''
+as $$
+  select exists (
+    select 1 from public.tenants t
+    where t.id=p_tenant_id and t.status='active'
+      and (t.is_internal or public.qualisphere_tenant_module_enabled(t.id,p_module_code))
+      and (
+        public.qualisphere_has_qms_authority(t.id,'qms_administrator')
+        or exists (
+          select 1 from public.qms_authority_assignments a
+          where a.tenant_id=t.id and a.user_email=lower(trim(auth.jwt()->>'email'))
+            and public.qualisphere_qms_coordinator_module(a.role_code)=p_module_code
+            and public.qualisphere_has_qms_authority(t.id,a.role_code)
+        )
+      )
+  );
+$$;
+revoke all on function public.qualisphere_can_coordinate_module(uuid,text) from public, anon;
+grant execute on function public.qualisphere_can_coordinate_module(uuid,text) to authenticated;
+
 create policy qms_authority_assignments_read on public.qms_authority_assignments
 for select to authenticated using (
   (role_code = 'qms_administrator' and public.qualisphere_is_company_admin(tenant_id))
-  or (role_code = 'training_coordinator' and public.qualisphere_has_qms_authority(tenant_id,'qms_administrator'))
+  or (role_code <> 'qms_administrator' and public.qualisphere_has_qms_authority(tenant_id,'qms_administrator'))
   or (user_email = lower(trim(auth.jwt()->>'email')) and public.qualisphere_has_qms_authority(tenant_id,role_code))
 );
 
@@ -46,11 +87,12 @@ as $$
 declare
   actor text := lower(trim(auth.jwt()->>'email'));
   target text := lower(trim(p_user_email));
+  target_module text := public.qualisphere_qms_coordinator_module(p_role_code);
 begin
   if not exists(select 1 from auth.users u where u.id=auth.uid() and lower(trim(u.email))=actor) then
     raise exception 'Sign in before changing QMS authority.';
   end if;
-  if p_role_code is null or p_role_code not in ('qms_administrator','training_coordinator')
+  if p_role_code is null or (p_role_code <> 'qms_administrator' and target_module is null)
       or p_grant is null or coalesce(target,'')='' then
     raise exception 'Select an employee and valid QMS role.';
   end if;
@@ -74,6 +116,10 @@ begin
     delete from public.qms_authority_assignments
     where tenant_id=p_tenant_id and user_email=target and role_code=p_role_code;
     return;
+  end if;
+
+  if target_module is not null and not public.qualisphere_can_coordinate_module(p_tenant_id,target_module) then
+    raise exception 'This module is not enabled for the company.';
   end if;
 
   if not exists (
@@ -106,8 +152,7 @@ as $$
         and m.membership_status = 'active'
         and lower(m.user_email) = lower(auth.jwt()->>'email')
         and (
-          public.qualisphere_has_qms_authority(p_tenant, 'qms_administrator')
-          or public.qualisphere_has_qms_authority(p_tenant, 'training_coordinator')
+          public.qualisphere_can_coordinate_module(p_tenant, 'training')
           or exists (
             select 1
             from public.tenant_user_role_assignments a
