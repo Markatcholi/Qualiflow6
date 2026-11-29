@@ -211,7 +211,6 @@ export default function CompanyMasterDataPage() {
       {message ? <div style={{ padding: 12, background: "#f8fafc", border: "1px solid #cbd5e1", borderRadius: 8, marginBottom: 18 }}>{message}</div> : null}
 
       <MasterDataSection id="user-administration" title="User Administration">
-        <QmsRoleAssignments key={tenantId} tenantId={tenantId} />
         <CompanyUserAdministration tenantId={tenantId} administratorEmail={email} />
       </MasterDataSection>
 
