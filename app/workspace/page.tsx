@@ -229,7 +229,10 @@ export default function HomePage() {
 
       let rawAssignedTasks = taskResponse.data || [];
       const internalCoordinatorRole = internalTenant ? await supabase.from("user_security_roles").select("role_code").ilike("user_email",userEmail).eq("role_code","document_control_coordinator").limit(1) : null;
-      if(roleNames.some((name:string)=>name.trim().toLowerCase()==="document control coordinator") || Boolean(internalTenant && !internalCoordinatorRole?.error && internalCoordinatorRole?.data?.length)){
+      const explicitDocumentCoordination = await supabase.rpc("qualisphere_can_coordinate_module", {
+        p_tenant_id: tenantId, p_module_code: "controlled_documents",
+      });
+      if(explicitDocumentCoordination.data === true || roleNames.some((name:string)=>name.trim().toLowerCase()==="document control coordinator") || Boolean(internalTenant && !internalCoordinatorRole?.error && internalCoordinatorRole?.data?.length)){
         const shared=await supabase.from("approval_tasks").select("*").in("task_type",["dci_administrative_review","dci_post_approval_coordination"]).eq("required_function","Document Control Coordinator").is("assigned_to_email",null).eq("status","pending").order("created_at",{ascending:true});
         if(!shared.error&&shared.data?.length){
           const ids=shared.data.map((x:any)=>x.entity_id).filter(Boolean);
