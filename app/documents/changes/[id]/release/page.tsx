@@ -49,13 +49,14 @@ export default function DciReleaseReadinessPage(){
    const membership=await supabase.from("tenant_memberships").select("user_email").eq("tenant_id",d.data.tenant_id).eq("user_email",email).eq("membership_status","active").maybeSingle();
    if(membership.error)throw membership.error;
    if(!membership.data)throw new Error("Access denied: active company membership required.");
-   const [assigned,internal]=await Promise.all([
+   const [assigned,explicit,internal]=await Promise.all([
     supabase.from("tenant_user_role_assignments").select("customer_roles!inner(role_name,is_active)").eq("tenant_id",d.data.tenant_id).eq("user_email",email).eq("is_active",true),
+    supabase.rpc("qualisphere_can_coordinate_module", { p_tenant_id: d.data.tenant_id, p_module_code: "controlled_documents" }),
     supabase.from("user_security_roles").select("role_code").eq("user_email",email).eq("role_code","document_control_coordinator")
    ]);
    const customerCoordinator=!assigned.error&&(assigned.data||[]).some((row:any)=>{const role=Array.isArray(row.customer_roles)?row.customer_roles[0]:row.customer_roles;return role?.is_active!==false&&String(role?.role_name||"").toLowerCase()==="document control coordinator";});
    const internalCoordinator=!internal.error&&(internal.data||[]).length>0;
-   if(!customerCoordinator&&!internalCoordinator)throw new Error("Access denied: Document Control Coordinator role required.");
+   if(!customerCoordinator&&!internalCoordinator&&explicit.data!==true)throw new Error("Access denied: Document Control Coordinator role required.");
    if(active){setCoordinatorEmail(email);setTenantId(d.data.tenant_id);}
    const linkResult=await supabase.from("document_change_initiation_documents").select("document_id").eq("dci_id",id).order("sequence_no");
    if(linkResult.error)throw linkResult.error;
