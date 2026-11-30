@@ -275,12 +275,6 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
         </div>
       ) : null}
 
-      <QmsRoleAssignments key={tenantId} tenantId={tenantId}
-        otherRoles={roles.filter(role => role.is_active && !coordinatorRoles.some(coordinator =>
-          coordinator.title.slice(0, -1).toLowerCase() === role.role_name.trim().toLowerCase()))
-          .map(role => ({ value: role.id, label: role.role_name }))}
-        otherEmployees={users.filter(user => user.account_status === "active").map(user => user.user_email)}
-        assignOtherRole={assignRole} onModuleAssignmentChanged={load} />
 
       <section style={{padding:16,border:"1px solid #cbd5e1",borderRadius:8,marginBottom:20}}>
         <h3 style={{marginTop:0}}>Company Administrators</h3>
@@ -296,6 +290,13 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
         <button type="button" disabled={savingAuthority||!administratorCandidate} onClick={()=>void changeCompanyAdministrator(administratorCandidate,true)}>{savingAuthority?"Saving...":"Appoint Company Administrator"}</button>
         <p style={{fontSize:13,color:"#4b5563"}}>To transfer responsibility, appoint the new administrator first, verify their access, then remove your own administrator authority. Removing the last active administrator here is blocked.</p>
       </section>
+
+      <QmsRoleAssignments key={tenantId} tenantId={tenantId}
+        otherRoles={roles.filter(role => role.is_active && !coordinatorRoles.some(coordinator =>
+          coordinator.title.slice(0, -1).toLowerCase() === role.role_name.trim().toLowerCase()))
+          .map(role => ({ value: role.id, label: role.role_name }))}
+        otherEmployees={users.filter(user => user.account_status === "active").map(user => user.user_email)}
+        assignOtherRole={assignRole} onModuleAssignmentChanged={load} />
 
       <UserExcelImport customerAccount tenantId={tenantId} onImported={load} />
       <EmployeeProfileForm
