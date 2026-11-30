@@ -16,6 +16,7 @@ export default function NcmrDetailPage() {
   const router = useRouter();
 
   const [record, setRecord] = useState<any>(null);
+  const [explicitCoordinationTenant, setExplicitCoordinationTenant] = useState<string | null>(null);
   const [linkedCapa, setLinkedCapa] = useState<any>(null);
   const [linkedScar, setLinkedScar] = useState<any>(null);
   const [scarJustification, setScarJustification] = useState("");
@@ -2248,7 +2249,7 @@ export default function NcmrDetailPage() {
     if (submittingOnBehalfOfOwner) {
       if (!isElevatedNcmrAuthority()) {
         alert(
-          "Only the current NCMR owner, NCMR Administrator, QMS Administrator, or VP Quality can submit this MRB package for approval."
+          "Only the current NCMR owner or an authorized NCMR coordinator can submit this MRB package for approval."
         );
         return;
       }
@@ -4379,7 +4380,21 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
     fetchRecord();
   };
 
+  const ncmrTenantId = record?.tenant_id;
+  useEffect(() => {
+    setExplicitCoordinationTenant(null);
+    if (!ncmrTenantId || !userEmail) return;
+    let active = true;
+    void supabase.rpc("qualisphere_can_coordinate_module", {
+      p_tenant_id: ncmrTenantId, p_module_code: "ncmr",
+    }).then(({ data }) => {
+      if (active && data === true) setExplicitCoordinationTenant(ncmrTenantId);
+    });
+    return () => { active = false; };
+  }, [ncmrTenantId, userEmail]);
+
   const isElevatedNcmrAuthority = () => {
+    if (explicitCoordinationTenant && explicitCoordinationTenant === ncmrTenantId) return true;
     const role = String(userRole || "").trim().toLowerCase();
     return ["administrator", "admin", "ncmr administrator", "vp quality", "vp_quality"].includes(role);
   };
@@ -4394,7 +4409,7 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
       return;
     }
     if (!isCurrentNcmrOwner() && !isElevatedNcmrAuthority()) {
-      alert("Only the current NCMR owner, Administrator, or VP Quality can cancel this NCMR.");
+      alert("Only the current NCMR owner or an authorized NCMR coordinator can cancel this NCMR.");
       return;
     }
     const justification = window.prompt("Cancellation justification is required:");
@@ -4434,7 +4449,7 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
       return;
     }
     if (!isElevatedNcmrAuthority()) {
-      alert("Only an NCMR Administrator or VP Quality can return an approved MRB for revision.");
+      alert("NCMR coordination authority is required to return an approved MRB for revision.");
       return;
     }
     if (["closed", "cancelled"].includes(String(record?.status || "").toLowerCase())) {
