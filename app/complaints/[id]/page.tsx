@@ -1,5 +1,6 @@
 "use client";
 
+import ModuleCoordinatorAssignment from "../../components/ModuleCoordinatorAssignment";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -11,6 +12,7 @@ import {
 
 type Complaint = {
   id: string;
+  tenant_id?: string | null;
   complaint_number: string | null;
   complaint_title: string;
   complaint_description: string | null;
@@ -445,6 +447,17 @@ export default function ComplaintDetailPage() {
           <Link href="/complaints" style={secondaryLinkStyle}>Back to Complaints</Link>
         </div>
       </header>
+
+      <ModuleCoordinatorAssignment
+        tenantId={complaint.tenant_id}
+        moduleCode="complaints"
+        entityType="complaint"
+        recordId={complaint.id}
+        label="Investigator"
+        assignee={complaint.investigator}
+        locked={complaint.status === "closed"}
+        onRefresh={fetchComplaint}
+      />
 
       <section style={workflowCardStyle}>
         <h2 style={{ marginTop: 0 }}>Complaint Workflow Progress</h2>

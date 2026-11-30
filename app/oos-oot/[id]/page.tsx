@@ -1,5 +1,6 @@
 "use client";
 
+import ModuleCoordinatorAssignment from "../../components/ModuleCoordinatorAssignment";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
@@ -298,6 +299,17 @@ export default function OosOotDetailPage() {
   return (
     <main style={{ padding: "20px", fontFamily: "Arial, sans-serif" }}>
       <h1>OOS / OOT Investigation Workflow</h1>
+
+      <ModuleCoordinatorAssignment
+        tenantId={record.tenant_id}
+        moduleCode="oos_oot"
+        entityType="oos_oot"
+        recordId={id}
+        label="Containment Owner"
+        assignee={record.containment_owner}
+        locked={isLocked || record.status === "closed"}
+        onRefresh={fetchRecord}
+      />
       <div style={{ marginBottom: "16px" }}>
         <button
           onClick={() => window.open(`/oos-oot/${id}/report`, "_blank")}

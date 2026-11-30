@@ -1,5 +1,6 @@
 "use client";
 
+import ModuleCoordinatorAssignment from "../../components/ModuleCoordinatorAssignment";
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
@@ -7,6 +8,7 @@ import { createESignature } from "../../../lib/eSignatureEngine";
 
 type ChangeControl = {
   id: string;
+  tenant_id?: string | null;
   change_number: string | null;
   change_title: string;
   change_description: string;
@@ -1968,6 +1970,17 @@ export default function ChangeControlWorkflowPage() {
           </a>
         </div>
       </header>
+
+      <ModuleCoordinatorAssignment
+        tenantId={change.tenant_id}
+        moduleCode="change_control"
+        entityType="change_control"
+        recordId={change.id}
+        label="Change Owner"
+        assignee={change.owner_email}
+        locked={["closed", "pending_approval", "closure_approval"].includes(change.status || "")}
+        onRefresh={fetchData}
+      />
 
       <section style={cardStyle}>
         <h2 style={{ marginTop: 0 }}>Change Workflow Progress</h2>

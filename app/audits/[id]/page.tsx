@@ -1,5 +1,6 @@
 "use client";
 
+import ModuleCoordinatorAssignment from "../../components/ModuleCoordinatorAssignment";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
@@ -804,6 +805,17 @@ export default function AuditDetailPage() {
       </div>
 
       <h1>Audit Workflow</h1>
+
+      <ModuleCoordinatorAssignment
+        tenantId={audit.tenant_id}
+        moduleCode="audit_management"
+        entityType="audit"
+        recordId={id}
+        label="Audit Owner"
+        assignee={audit.owner_email}
+        locked={isLocked || audit.status === "closed"}
+        onRefresh={fetchData}
+      />
 
       {isPendingClosureApproval && (
         <div style={{padding:"12px",background:"#fffbeb",border:"1px solid #f59e0b",borderRadius:"8px",marginBottom:"16px",fontWeight:600}}>
