@@ -13,6 +13,7 @@ export const coordinatorRoles = [
   { code: "ncmr_coordinator", module: "ncmr", title: "NCMR Coordinators" },
   { code: "oos_oot_coordinator", module: "oos_oot", title: "OOS/OOT Coordinators" },
   { code: "scar_coordinator", module: "scar", title: "SCAR Coordinators" },
+  { code: "supplier_coordinator", module: "suppliers", title: "Supplier Coordinators" },
   { code: "training_coordinator", module: "training", title: "Training Coordinators" },
 ] as const;
 type Authority = "qms_administrator" | typeof coordinatorRoles[number]["code"];

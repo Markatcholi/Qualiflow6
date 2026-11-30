@@ -14,6 +14,7 @@ import {
 
 type SupplierRecord = {
   id: string;
+  tenant_id: string;
   supplier_number: string | null;
   supplier_name: string | null;
   supplier_category: string | null;
@@ -34,6 +35,8 @@ type SupplierRecord = {
 };
 
 export default function GlobalAslQualificationPage() {
+  const [canApprove, setCanApprove] = useState(false);
+  const [signatureEmail, setSignatureEmail] = useState("");
   const [suppliers, setSuppliers] = useState<SupplierRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -100,6 +103,12 @@ export default function GlobalAslQualificationPage() {
     }
 
     setSuppliers((data as SupplierRecord[]) || []);
+    if (data?.[0]?.tenant_id) {
+      const { data: access } = await supabase.rpc("qualisphere_supplier_permissions", {
+        p_tenant_id: data[0].tenant_id,
+      });
+      setCanApprove(access?.approve === true);
+    }
     setLoading(false);
   };
 
@@ -109,6 +118,7 @@ export default function GlobalAslQualificationPage() {
 
   const startEdit = (supplier: SupplierRecord) => {
     setEditingSupplierId(supplier.id);
+    setSignatureEmail("");
     setSupplierStatus(supplier.supplier_status || "approved");
     setSupplierRiskLevel(supplier.supplier_risk_level || "medium");
     setQualificationStatus(supplier.qualification_status || "qualified");
@@ -124,6 +134,7 @@ export default function GlobalAslQualificationPage() {
 
   const cancelEdit = () => {
     setEditingSupplierId("");
+    setSignatureEmail("");
     setSupplierStatus("");
     setSupplierRiskLevel("");
     setQualificationStatus("");
@@ -154,7 +165,11 @@ export default function GlobalAslQualificationPage() {
     }
 
     const { data: userData } = await supabase.auth.getUser();
-    const userEmail = userData?.user?.email || "unknown";
+    const userEmail = userData?.user?.email;
+    if (!userEmail || signatureEmail.trim().toLowerCase() !== userEmail.trim().toLowerCase()) {
+      alert("Enter your signed-in email to approve this decision.");
+      return;
+    }
     const now = new Date().toISOString();
 
     const { error } = await supabase
@@ -181,13 +196,6 @@ export default function GlobalAslQualificationPage() {
       alert(error.message);
       return;
     }
-
-    await supabase.rpc("qualisphere_add_audit_log", {
-      p_entity_type: "supplier",
-      p_entity_id: editingSupplierId,
-      p_action: "global_asl_qualification_updated",
-      p_details: `Global ASL / Qualification decision updated. Status: ${supplierStatus}. ASL: ${aslStatus}. Qualification: ${qualificationStatus}.`,
-    });
 
     alert("ASL / Qualification decision saved.");
     cancelEdit();
@@ -454,6 +462,9 @@ export default function GlobalAslQualificationPage() {
             </label>
           </div>
 
+          <FormField label="Electronic Signature Email">
+            <input type="email" value={signatureEmail} onChange={event => setSignatureEmail(event.target.value)} style={standardInputStyle} />
+          </FormField>
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
             <button type="button" onClick={saveAslQualification} style={primaryButtonStyle}>
               Save ASL / Qualification
@@ -544,9 +555,9 @@ export default function GlobalAslQualificationPage() {
                     )}
                   </td>
                   <td style={tdStyle}>
-                    <button type="button" onClick={() => startEdit(supplier)}>
+                    {canApprove && <button type="button" onClick={() => startEdit(supplier)}>
                       Edit ASL
-                    </button>
+                    </button>}
                   </td>
                 </tr>
               ))}
