@@ -9,6 +9,7 @@ export default function SupplierProfilePage() {
   const params = useParams<{ id: string }>();
   const id = params.id;
 
+  const [permissions, setPermissions] = useState({ coordinate: false, approve: false });
   const [supplier, setSupplier] = useState<any>(null);
   const [linkedNcmrs, setLinkedNcmrs] = useState<any[]>([]);
   const [scars, setScars] = useState<any[]>([]);
@@ -16,9 +17,7 @@ export default function SupplierProfilePage() {
   const [auditFindings, setAuditFindings] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [supplierStatus, setSupplierStatus] = useState("approved");
   const [supplierRiskLevel, setSupplierRiskLevel] = useState("medium");
-  const [qualificationStatus, setQualificationStatus] = useState("qualified");
   const [qualificationExpirationDate, setQualificationExpirationDate] = useState("");
   const [requalificationDueDate, setRequalificationDueDate] = useState("");
   const [qualificationRationale, setQualificationRationale] = useState("");
@@ -50,10 +49,14 @@ export default function SupplierProfilePage() {
     }
 
     setSupplier(data);
+    if (data?.tenant_id) {
+      const { data: access } = await supabase.rpc("qualisphere_supplier_permissions", {
+        p_tenant_id: data.tenant_id,
+      });
+      setPermissions({ coordinate: access?.coordinate === true, approve: access?.approve === true });
+    }
 
-    setSupplierStatus(data?.supplier_status || "approved");
     setSupplierRiskLevel(data?.supplier_risk_level || "medium");
-    setQualificationStatus(data?.qualification_status || "qualified");
     setQualificationExpirationDate(data?.qualification_expiration_date || "");
     setRequalificationDueDate(data?.requalification_due_date || "");
     setQualificationRationale(data?.qualification_rationale || "");
@@ -169,9 +172,9 @@ export default function SupplierProfilePage() {
 
   const getRecommendedSupplierControl = () => {
     const reasons: string[] = [];
-    let recommendedStatus = supplierStatus || "approved";
+    let recommendedStatus = supplier?.supplier_status || "pending_qualification";
     let recommendedRisk = supplierRiskLevel || "medium";
-    let recommendedQualification = qualificationStatus || "qualified";
+    let recommendedQualification = supplier?.qualification_status || "pending";
 
     if (supplier?.supplier_status === "disqualified") {
       recommendedStatus = "disqualified";
@@ -222,9 +225,7 @@ export default function SupplierProfilePage() {
 
   const applyRecommendedSupplierControl = () => {
     const recommendation = getRecommendedSupplierControl();
-    setSupplierStatus(recommendation.recommendedStatus);
     setSupplierRiskLevel(recommendation.recommendedRisk);
-    setQualificationStatus(recommendation.recommendedQualification);
 
     if (!qualificationRationale.trim()) {
       setQualificationRationale(recommendation.reasons.join(" "));
@@ -243,9 +244,7 @@ export default function SupplierProfilePage() {
     const { error } = await supabase
       .from("suppliers")
       .update({
-        supplier_status: supplierStatus,
         supplier_risk_level: supplierRiskLevel,
-        qualification_status: qualificationStatus,
         qualification_expiration_date: qualificationExpirationDate || null,
         requalification_due_date: requalificationDueDate || null,
         qualification_rationale: qualificationRationale,
@@ -264,10 +263,10 @@ export default function SupplierProfilePage() {
       p_entity_type: "supplier",
       p_entity_id: id,
       p_action: "supplier_qualification_updated",
-      p_details: `Supplier qualification/status updated. Status: ${supplierStatus}. Risk: ${supplierRiskLevel}. Qualification: ${qualificationStatus}.`,
+      p_details: `Supplier qualification evidence updated. Risk: ${supplierRiskLevel}.`,
     });
 
-    alert("Supplier qualification/status saved.");
+    alert("Supplier qualification evidence saved.");
     fetchSupplier();
   };
 
@@ -327,7 +326,9 @@ export default function SupplierProfilePage() {
             ? "disqualified"
             : aslStatus === "conditional" || aslStatus === "probation"
             ? "conditional"
-            : qualificationStatus,
+            : aslStatus === "approved"
+            ? "qualified"
+            : "pending",
         updated_at: now,
       })
       .eq("id", id);
@@ -336,13 +337,6 @@ export default function SupplierProfilePage() {
       alert(error.message);
       return;
     }
-
-    await supabase.rpc("qualisphere_add_audit_log", {
-      p_entity_type: "supplier",
-      p_entity_id: id,
-      p_action: "asl_governance_approved",
-      p_details: `ASL governance approved. ASL Status: ${aslStatus}. Critical Supplier: ${criticalSupplier ? "Yes" : "No"}. Quality Agreement Approved: ${qualityAgreementApproved ? "Yes" : "No"}.`,
-    });
 
     alert("ASL governance saved with electronic signature.");
     fetchSupplier();
@@ -450,7 +444,7 @@ export default function SupplierProfilePage() {
         </div>
       </section>
 
-      <section style={sectionStyle}>
+      {permissions.approve && <section style={sectionStyle}>
         <h2>ASL Governance / Approved Supplier Controls</h2>
 
         <p style={{ color: "#4b5563" }}>
@@ -463,10 +457,7 @@ export default function SupplierProfilePage() {
             <label>ASL Status</label><br />
             <select
               value={aslStatus}
-              onChange={(e) => {
-                setAslStatus(e.target.value);
-                setSupplierStatus(e.target.value);
-              }}
+              onChange={(e) => setAslStatus(e.target.value)}
               style={{ padding: "8px", width: "100%" }}
             >
               <option value="approved">Approved</option>
@@ -587,14 +578,13 @@ export default function SupplierProfilePage() {
             <strong>Last ASL Approval:</strong> {supplier.asl_approved_by} at {supplier.asl_approved_at || "N/A"}
           </div>
         ) : null}
-      </section>
+      </section>}
 
-      <section style={sectionStyle}>
-        <h2>Supplier Qualification / Status Control</h2>
+      {permissions.coordinate && <section style={sectionStyle}>
+        <h2>Supplier Qualification and Monitoring</h2>
 
         <p style={{ color: "#4b5563" }}>
-          Use this section to document supplier approval status, risk level, qualification status,
-          expiration, requalification due date, and the rationale for the decision.
+          Record the qualification evidence, risk level, expiration, and requalification due date.
         </p>
 
         <div
@@ -623,20 +613,6 @@ export default function SupplierProfilePage() {
 
         <div style={{ display: "grid", gap: "12px", maxWidth: "750px" }}>
           <div>
-            <label>Supplier Status</label><br />
-            <select
-              value={supplierStatus}
-              onChange={(e) => setSupplierStatus(e.target.value)}
-              style={{ padding: "8px", width: "100%" }}
-            >
-              <option value="approved">Approved</option>
-              <option value="conditional">Conditional</option>
-              <option value="probation">Probation</option>
-              <option value="disqualified">Disqualified</option>
-            </select>
-          </div>
-
-          <div>
             <label>Supplier Risk Level</label><br />
             <select
               value={supplierRiskLevel}
@@ -647,20 +623,6 @@ export default function SupplierProfilePage() {
               <option value="medium">Medium</option>
               <option value="high">High</option>
               <option value="critical">Critical</option>
-            </select>
-          </div>
-
-          <div>
-            <label>Qualification Status</label><br />
-            <select
-              value={qualificationStatus}
-              onChange={(e) => setQualificationStatus(e.target.value)}
-              style={{ padding: "8px", width: "100%" }}
-            >
-              <option value="qualified">Qualified</option>
-              <option value="conditional">Conditional</option>
-              <option value="requalification_required">Requalification Required</option>
-              <option value="disqualified">Disqualified</option>
             </select>
           </div>
 
@@ -695,10 +657,10 @@ export default function SupplierProfilePage() {
           </div>
 
           <button type="button" onClick={saveSupplierQualification}>
-            Save Supplier Qualification / Status Decision
+            Save Qualification Evidence
           </button>
         </div>
-      </section>
+      </section>}
 
       <section style={sectionStyle}>
         <h2>Supplier Quality Metrics</h2>
@@ -730,6 +692,7 @@ export default function SupplierProfilePage() {
         <label>
           <input
             type="checkbox"
+            disabled={!permissions.coordinate}
             checked={receivingInspectionEnabled}
             onChange={(e) => setReceivingInspectionEnabled(e.target.checked)}
           />{" "}
@@ -737,9 +700,9 @@ export default function SupplierProfilePage() {
         </label>
 
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "12px" }}>
-          <button type="button" onClick={saveReceivingInspectionSetting}>
+          {permissions.coordinate && <button type="button" onClick={saveReceivingInspectionSetting}>
             Save Receiving Inspection Setting
-          </button>
+          </button>}
 
           {supplier.receiving_inspection_enabled ? (
             <a

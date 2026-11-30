@@ -5,10 +5,23 @@ import { useEffect, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
 
 export default function SuppliersPage() {
+  const [canCreate, setCanCreate] = useState(false);
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [riskDashboard, setRiskDashboard] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    const loadPermissions = async () => {
+      const { data: tenantId, error } = await supabase.rpc("qualisphere_resolve_supplier_quality_tenant");
+      if (error || !tenantId) return;
+      const { data } = await supabase.rpc("qualisphere_supplier_permissions", { p_tenant_id: tenantId });
+      if (active) setCanCreate(data?.create === true);
+    };
+    void loadPermissions();
+    return () => { active = false; };
+  }, []);
 
   const fetchSuppliers = async () => {
     setLoading(true);
@@ -97,11 +110,9 @@ export default function SuppliersPage() {
           </p>
         </div>
 
-        <Link href="/suppliers/new">
-          <button style={primaryButtonStyle}>
-            Add Supplier
-          </button>
-        </Link>
+        {canCreate && <Link href="/suppliers/new" style={primaryButtonStyle}>
+          Add Supplier
+        </Link>}
       </div>
 
       <section style={sectionStyle}>

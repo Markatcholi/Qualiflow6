@@ -12,7 +12,6 @@ export default function NewSupplierPage() {
   const [supplierNumber, setSupplierNumber] = useState("");
   const [supplierName, setSupplierName] = useState("");
   const [supplierCategory, setSupplierCategory] = useState("");
-  const [supplierStatus, setSupplierStatus] = useState("approved");
   const [supplierRiskLevel, setSupplierRiskLevel] = useState("medium");
 
   const [primaryContactName, setPrimaryContactName] = useState("");
@@ -42,7 +41,6 @@ export default function NewSupplierPage() {
         supplier_number: supplierNumber,
         supplier_name: supplierName,
         supplier_category: supplierCategory,
-        supplier_status: supplierStatus,
         supplier_risk_level: supplierRiskLevel,
         primary_contact_name: primaryContactName,
         primary_contact_email: primaryContactEmail,
@@ -83,14 +81,7 @@ export default function NewSupplierPage() {
           <input value={supplierCategory} onChange={(e) => setSupplierCategory(e.target.value)} style={inputStyle} />
         </Field>
 
-        <Field label="Supplier Status">
-          <select value={supplierStatus} onChange={(e) => setSupplierStatus(e.target.value)} style={inputStyle}>
-            <option value="approved">Approved</option>
-            <option value="conditional">Conditional</option>
-            <option value="probation">Probation</option>
-            <option value="disqualified">Disqualified</option>
-          </select>
-        </Field>
+        <p>New suppliers start pending qualification.</p>
 
         <Field label="Supplier Risk Level">
           <select value={supplierRiskLevel} onChange={(e) => setSupplierRiskLevel(e.target.value)} style={inputStyle}>
