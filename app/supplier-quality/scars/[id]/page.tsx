@@ -1,5 +1,6 @@
 "use client";
 
+import ModuleCoordinatorAssignment from "../../../components/ModuleCoordinatorAssignment";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
@@ -187,6 +188,18 @@ export default function ScarDetailPage() {
           {scar.linked_ncmr_id ? <Link href={`/ncmrs/${scar.linked_ncmr_id}`}>Linked NCMR</Link> : null}
         </ActionToolbar>
       </div>
+
+
+      <ModuleCoordinatorAssignment
+        tenantId={scar.tenant_id}
+        moduleCode="scar"
+        entityType="scar"
+        recordId={id}
+        label="Effectiveness Owner"
+        assignee={scar.effectiveness_owner}
+        locked={isClosed}
+        onRefresh={fetchScar}
+      />
 
       <SectionCard
         title="SCAR Summary"
