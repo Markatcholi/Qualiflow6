@@ -1192,12 +1192,6 @@ export default function MasterDataPage() {
       </MasterDataSection>
 
       <MasterDataSection id="user-administration" title="User Administration">
-        {(isCompanyAdministrator || isQmsAdministrator || isRoleAdministrator) && <QmsRoleAssignments key={tenantId} tenantId={tenantId}
-          otherRoles={isRoleAdministrator ? securityRoles.filter(role => role.is_assignable !== false &&
-            !coordinatorRoles.some(coordinator => coordinator.code === role.code))
-            .map(role => ({ value: role.code, label: `${role.label} — ${role.category}${role.code === "administrator" ? " (legacy)" : ""}` })) : []}
-          otherEmployees={userDirectory.map(user => user.user_email)}
-          assignOtherRole={assignSecurityRole} onModuleAssignmentChanged={fetchUserAdministration} />}
         <div style={{padding:16,border:"1px solid #d1d5db",borderRadius:8,marginBottom:16}}>
           <h3>Company Administrators</h3>
           <p>Company authority is separate from QMS module roles and platform administration. Appoint another administrator before removing your own authority.</p>
@@ -1213,6 +1207,13 @@ export default function MasterDataPage() {
             <button disabled={!administratorCandidate || savingAuthority} onClick={()=>changeCompanyAdministrator(administratorCandidate,true)}>Appoint Company Administrator</button>
           </> : <p>Only a Company Administrator can delegate company authority or send invitations.</p>}
         </div>
+        {(isCompanyAdministrator || isQmsAdministrator || isRoleAdministrator) && <QmsRoleAssignments key={tenantId} tenantId={tenantId}
+          otherRoles={isRoleAdministrator ? securityRoles.filter(role => role.is_assignable !== false &&
+            !coordinatorRoles.some(coordinator => coordinator.code === role.code))
+            .map(role => ({ value: role.code, label: `${role.label} — ${role.category}${role.code === "administrator" ? " (legacy)" : ""}` })) : []}
+          otherEmployees={userDirectory.map(user => user.user_email)}
+          assignOtherRole={assignSecurityRole} onModuleAssignmentChanged={fetchUserAdministration} />}
+
         <p style={{ color: "#4b5563" }}>
           Job title and department describe the person. Module Access controls what the user may do in QualiSphere. CAPA Owner, CAPA Reviewer, and Task Owner remain record-specific workflow assignments and are not granted here.
         </p>
