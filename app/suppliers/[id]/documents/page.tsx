@@ -20,6 +20,7 @@ export default function SupplierDocumentsPage() {
   const params = useParams<{ id: string }>();
   const supplierId = params.id;
 
+  const [canCoordinate, setCanCoordinate] = useState(false);
   const [supplier, setSupplier] = useState<any>(null);
   const [documents, setDocuments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -53,6 +54,12 @@ export default function SupplierDocumentsPage() {
     }
 
     setSupplier(supplierRes.data);
+    if (supplierRes.data?.tenant_id) {
+      const { data } = await supabase.rpc("qualisphere_supplier_permissions", {
+        p_tenant_id: supplierRes.data.tenant_id,
+      });
+      setCanCoordinate(data?.coordinate === true);
+    }
 
     const docsRes = await supabase
       .from("supplier_documents")
@@ -299,7 +306,7 @@ export default function SupplierDocumentsPage() {
         <Link href={`/suppliers/${supplierId}`}>Supplier Profile</Link>
       </div>
 
-      <WorkflowSection
+      {canCoordinate && <WorkflowSection
         title="Supplier Documents"
         subtitle="Add supplier documents using an uploaded file, an external URL/storage link, or both."
         defaultOpen={true}
@@ -425,7 +432,7 @@ export default function SupplierDocumentsPage() {
             />
           </div>
         ) : null}
-      </WorkflowSection>
+      </WorkflowSection>}
 
       <WorkflowSection
         title="Supplier Document Register"
@@ -437,11 +444,11 @@ export default function SupplierDocumentsPage() {
           <EmptyStateCard
             title="No supplier documents recorded"
             message="Use + Add Supplier Document to add a quality agreement, certificate, audit report, or supplier questionnaire."
-            action={
+            action={canCoordinate ? (
               <button type="button" onClick={() => setShowAddForm(true)} style={primaryButtonStyle}>
                 + Add Supplier Document
               </button>
-            }
+            ) : undefined}
           />
         ) : (
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
@@ -490,12 +497,12 @@ export default function SupplierDocumentsPage() {
                       ) : "N/A"}
                     </td>
                     <td style={tdStyle}>
-                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                      {canCoordinate && <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                         <button type="button" onClick={() => startEditDocument(doc)}>Edit</button>
                         {doc.document_status !== "retired" ? (
                           <button type="button" onClick={() => retireDocument(doc.id)}>Retire</button>
                         ) : <span>Retired</span>}
-                      </div>
+                      </div>}
                     </td>
                   </tr>
                 );

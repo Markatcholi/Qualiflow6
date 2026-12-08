@@ -9,7 +9,7 @@ export default function SupplierProfilePage() {
   const params = useParams<{ id: string }>();
   const id = params.id;
 
-  const [permissions, setPermissions] = useState({ coordinate: false, approve: false });
+  const [permissions, setPermissions] = useState({ coordinate: false });
   const [supplier, setSupplier] = useState<any>(null);
   const [linkedNcmrs, setLinkedNcmrs] = useState<any[]>([]);
   const [scars, setScars] = useState<any[]>([]);
@@ -30,7 +30,6 @@ export default function SupplierProfilePage() {
   const [qualityAgreementApproved, setQualityAgreementApproved] = useState(false);
   const [probationReason, setProbationReason] = useState("");
   const [disqualificationReason, setDisqualificationReason] = useState("");
-  const [aslSignatureEmail, setAslSignatureEmail] = useState("");
   const [receivingInspectionEnabled, setReceivingInspectionEnabled] = useState(false);
 
   const fetchSupplier = async () => {
@@ -53,7 +52,7 @@ export default function SupplierProfilePage() {
       const { data: access } = await supabase.rpc("qualisphere_supplier_permissions", {
         p_tenant_id: data.tenant_id,
       });
-      setPermissions({ coordinate: access?.coordinate === true, approve: access?.approve === true });
+      setPermissions({ coordinate: access?.coordinate === true });
     }
 
     setSupplierRiskLevel(data?.supplier_risk_level || "medium");
@@ -69,7 +68,6 @@ export default function SupplierProfilePage() {
     setQualityAgreementApproved(data?.quality_agreement_approved || false);
     setProbationReason(data?.probation_reason || "");
     setDisqualificationReason(data?.disqualification_reason || "");
-    setAslSignatureEmail("");
 
     const ncmrRes = await supabase
       .from("ncmrs")
@@ -271,20 +269,18 @@ export default function SupplierProfilePage() {
   };
 
 
+  const removeSupplier = async () => {
+    if (!window.confirm("Remove this supplier? This cannot be undone.")) return;
+    const { data, error } = await supabase.from("suppliers").delete()
+      .eq("id", id).eq("tenant_id", supplier.tenant_id).select("id").maybeSingle();
+    if (error || !data) {
+      alert(error?.message || "The supplier could not be removed.");
+      return;
+    }
+    window.location.assign("/suppliers");
+  };
+
   const saveAslGovernance = async () => {
-    if (!aslSignatureEmail.trim()) {
-      alert("Please re-enter your email to approve ASL governance changes.");
-      return;
-    }
-
-    const { data: userData } = await supabase.auth.getUser();
-    const userEmail = userData?.user?.email || "unknown";
-
-    if (aslSignatureEmail.trim().toLowerCase() !== userEmail.trim().toLowerCase()) {
-      alert("Electronic signature email does not match the logged-in user.");
-      return;
-    }
-
     if (!qualificationDate) {
       alert("Qualification date is required for ASL governance.");
       return;
@@ -317,7 +313,6 @@ export default function SupplierProfilePage() {
         qualification_date: qualificationDate || null,
         critical_supplier: criticalSupplier,
         quality_agreement_approved: qualityAgreementApproved,
-        asl_approved_by: userEmail,
         asl_approved_at: now,
         probation_reason: aslStatus === "probation" ? probationReason : null,
         disqualification_reason: aslStatus === "disqualified" ? disqualificationReason : null,
@@ -338,7 +333,7 @@ export default function SupplierProfilePage() {
       return;
     }
 
-    alert("ASL governance saved with electronic signature.");
+    alert("ASL decision recorded.");
     fetchSupplier();
   };
 
@@ -396,6 +391,7 @@ export default function SupplierProfilePage() {
           <Link href={`/supplier-quality/scorecards/${supplier.id}`} style={{ marginRight: "12px" }}>Supplier Scorecard</Link>
           <Link href={`/suppliers/${supplier.id}/audits`} style={{ marginRight: "12px" }}>Supplier Audits</Link>
           <Link href={`/suppliers/${supplier.id}/documents`}>Supplier Documents</Link>
+          {permissions.coordinate && <button type="button" onClick={removeSupplier}>Remove Supplier</button>}
         </div>
       </div>
 
@@ -444,12 +440,12 @@ export default function SupplierProfilePage() {
         </div>
       </section>
 
-      {permissions.approve && <section style={sectionStyle}>
+      {permissions.coordinate && <section style={sectionStyle}>
         <h2>ASL Governance / Approved Supplier Controls</h2>
 
         <p style={{ color: "#4b5563" }}>
           This controls the supplier's Approved Supplier List status without duplicating supplier master data.
-          Document approval scope, qualification basis, criticality, and electronic approval here.
+          Record the decision from the completed supplier qualification package.
         </p>
 
         <div style={{ display: "grid", gap: "12px", maxWidth: "800px" }}>
@@ -547,29 +543,8 @@ export default function SupplierProfilePage() {
             </div>
           ) : null}
 
-          <div
-            style={{
-              border: "1px solid #cbd5e1",
-              borderRadius: "8px",
-              padding: "12px",
-              background: "#f8fafc",
-            }}
-          >
-            <strong>Electronic Approval</strong>
-            <p style={{ color: "#4b5563" }}>
-              Re-enter your logged-in email to approve this ASL governance decision.
-            </p>
-
-            <input
-              value={aslSignatureEmail}
-              onChange={(e) => setAslSignatureEmail(e.target.value)}
-              placeholder="your.email@company.com"
-              style={{ padding: "8px", width: "100%", maxWidth: "500px" }}
-            />
-          </div>
-
           <button type="button" onClick={saveAslGovernance}>
-            Save ASL Governance Decision
+            Record ASL Decision
           </button>
         </div>
 
