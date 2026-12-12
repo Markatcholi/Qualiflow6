@@ -59,6 +59,8 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
   const [newUserDepartment, setNewUserDepartment] = useState("");
   const [newUserStatus, setNewUserStatus] = useState("active");
   const [permissions, setPermissions] = useState<{code:string;label:string;module_code:string}[]>([]);
+  const [editingRoleId, setEditingRoleId] = useState("");
+  const [editingPermissions, setEditingPermissions] = useState<string[]>([]);
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
   const [newRoleName, setNewRoleName] = useState("");
   const [newRoleDescription, setNewRoleDescription] = useState("");
@@ -233,6 +235,20 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
     await load();
   };
 
+  const editPermissions = async (role: CustomerRole) => {
+    setEditingRoleId("");
+    const {data,error}=await supabase.from("customer_role_permissions").select("permission_code").eq("tenant_id",tenantId).eq("role_id",role.id);
+    if(error){setMessage(error.message);return;}
+    setEditingPermissions((data||[]).map(p=>p.permission_code).filter(code=>permissions.some(p=>p.code===code)));
+    setEditingRoleId(role.id);
+  };
+  const savePermissions = async () => {
+    setSavingRole(true);
+    const {error}=await supabase.rpc("qualisphere_edit_customer_functional_permissions",{p_tenant_id:tenantId,p_role_id:editingRoleId,p_permissions:editingPermissions});
+    setSavingRole(false);
+    if(error){setMessage(error.message);return;}
+    setEditingRoleId("");setMessage("Role permissions updated.");await load();
+  };
   const toggleRole = async (role: CustomerRole) => {
     const { error } = await supabase
       .from("customer_roles")
@@ -333,10 +349,15 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
             <span key={role.id} style={{ border: "1px solid #d1d5db", borderRadius: 999, padding: "6px 10px", background: role.is_active ? "white" : "#f3f4f6" }}>
               <strong>{role.role_name}</strong>
               {role.description ? <span style={{ color: "#6b7280" }}> — {role.description}</span> : null}
+              <button disabled={savingRole || !permissions.length} onClick={()=>void editPermissions(role)}>Edit permissions</button>
               <button onClick={() => toggleRole(role)} style={{ marginLeft: 8 }}>{role.is_active ? "Deactivate" : "Activate"}</button>
             </span>
           ))}
         </div>
+        {editingRoleId && <fieldset style={{marginTop:12}}><legend>Edit permissions: {roles.find(r=>r.id===editingRoleId)?.role_name}</legend>
+          {permissions.map(p=><label key={p.code} style={{display:"block"}}><input type="checkbox" disabled={savingRole} checked={editingPermissions.includes(p.code)} onChange={e=>setEditingPermissions(old=>e.target.checked?[...old,p.code]:old.filter(code=>code!==p.code))}/> {p.label}</label>)}
+          <button disabled={savingRole} onClick={()=>void savePermissions()}>Save permissions</button>{" "}<button disabled={savingRole} onClick={()=>setEditingRoleId("")}>Cancel</button>
+        </fieldset>}
       </details>
 
       <div style={{ overflowX: "auto", marginTop: 20 }}>
