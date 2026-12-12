@@ -22,6 +22,7 @@ type SupplierOption = {
 
 export default function GlobalReceivingInspectionsPage() {
   const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
+  const [permissions, setPermissions] = useState({ create: false, inspect: false, approve: false });
   const [inspections, setInspections] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreateInspection, setShowCreateInspection] = useState(false);
@@ -91,6 +92,8 @@ export default function GlobalReceivingInspectionsPage() {
     }
 
     setSuppliers(suppliersRes.data || []);
+    const { data: access } = await supabase.rpc("qualisphere_receiving_inspection_permissions");
+    setPermissions({ create: access?.create === true, inspect: access?.inspect === true, approve: access?.approve === true });
 
     const inspectionRes = await supabase
       .from("receiving_inspections")
@@ -175,10 +178,7 @@ export default function GlobalReceivingInspectionsPage() {
       p_details: `Receiving inspection created for supplier ${selectedSupplier?.supplier_name || "supplier"}.`,
     });
 
-    alert("Receiving inspection created.");
-    resetInspectionForm();
-    setShowCreateInspection(false);
-    fetchData();
+    window.location.assign(`/suppliers/${supplierId}/receiving-inspections/${data.id}`);
   };
 
   const inspectionRequiresNcmr = (inspection: any) => {
@@ -196,7 +196,7 @@ export default function GlobalReceivingInspectionsPage() {
   const canApproveInspection = (inspection: any) => {
     const result = String(inspection.inspection_result || "").toLowerCase();
 
-    if (inspection.is_locked || inspection.approval_status === "approved") return false;
+    if (!permissions.approve || inspection.is_locked || inspection.approval_status === "approved") return false;
     if (inspection.approval_status !== "pending_approval") return false;
     if (!result || result === "pending") return false;
     if (inspectionRequiresNcmr(inspection) && !inspection.linked_ncmr_id) return false;
@@ -574,6 +574,7 @@ export default function GlobalReceivingInspectionsPage() {
   };
 
   const createLinkedNcmr = async (inspection: any) => {
+    if (!permissions.inspect) return;
     if (inspection.is_locked) {
       alert("This inspection is locked and cannot be changed.");
       return;
@@ -816,7 +817,7 @@ export default function GlobalReceivingInspectionsPage() {
         )}
       </section>
 
-      <section style={sectionStyle}>
+      {permissions.create && <section style={sectionStyle}>
         <div
           style={{
             display: "flex",
@@ -946,7 +947,7 @@ export default function GlobalReceivingInspectionsPage() {
             </div>
           </div>
         ) : null}
-      </section>
+      </section>}
 
       <section style={sectionStyle}>
         <h2 style={{ marginTop: 0 }}>Receiving Inspection Queue</h2>
@@ -1059,6 +1060,7 @@ export default function GlobalReceivingInspectionsPage() {
                           </div>
                         ) : (
                           <textarea
+                            readOnly={!permissions.approve}
                             value={approvalNotesByInspection[inspection.id] || ""}
                             onChange={(e) =>
                               setApprovalNotesByInspection({
@@ -1081,11 +1083,7 @@ export default function GlobalReceivingInspectionsPage() {
 
                       <td style={tdStyle}>
                         <div style={{ display: "grid", gap: "6px" }}>
-                          {inspection.is_locked ? (
-                            <span style={{ color: "#15803d", fontWeight: 700 }}>
-                              Locked Record
-                            </span>
-                          ) : inspection.supplier_id ? (
+                          {inspection.supplier_id ? (
                             <Link
                               href={`/suppliers/${inspection.supplier_id}/receiving-inspections/${inspection.id}`}
                             >
@@ -1093,7 +1091,7 @@ export default function GlobalReceivingInspectionsPage() {
                             </Link>
                           ) : null}
 
-                          {shouldCreateNcmr && !inspection.linked_ncmr_id && !inspection.is_locked ? (
+                          {permissions.inspect && shouldCreateNcmr && !inspection.linked_ncmr_id && !inspection.is_locked ? (
                             <button
                               type="button"
                               onClick={() => createLinkedNcmr(inspection)}
@@ -1109,7 +1107,7 @@ export default function GlobalReceivingInspectionsPage() {
                             {inspection.is_locked ? "Print Locked Record" : "Print Record"}
                           </button>
 
-                          {!isApproved ? (
+                          {permissions.approve && !isApproved && (
                             <button
                               type="button"
                               onClick={() => approveInspection(inspection)}
@@ -1121,10 +1119,6 @@ export default function GlobalReceivingInspectionsPage() {
                             >
                               Approve / Lock
                             </button>
-                          ) : (
-                            <span style={{ color: "#15803d", fontWeight: 700 }}>
-                              Locked
-                            </span>
                           )}
                         </div>
                       </td>

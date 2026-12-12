@@ -5,11 +5,20 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../../../lib/supabaseClient";
 
+const evidenceBucket = "receiving-inspection-evidence";
+const evidenceKinds = ["receipt", "inspection"] as const;
+type EvidenceKind = typeof evidenceKinds[number];
+type EvidenceFile = { name: string; kind: EvidenceKind };
+
 export default function SupplierReceivingInspectionDetailPage() {
   const params = useParams<{ id: string; inspectionId: string }>();
   const supplierId = params.id;
   const inspectionId = params.inspectionId;
 
+  const [permissions, setPermissions] = useState({ create: false, inspect: false });
+  const [evidence, setEvidence] = useState<EvidenceFile[]>([]);
+  const [evidenceError, setEvidenceError] = useState("");
+  const [uploading, setUploading] = useState(false);
   const [supplier, setSupplier] = useState<any>(null);
   const [inspection, setInspection] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -35,7 +44,43 @@ export default function SupplierReceivingInspectionDetailPage() {
   const isSubmitted = inspection?.approval_status === "pending_approval";
   const isLocked =
     inspection?.is_locked === true || inspection?.approval_status === "approved";
-  const isReadOnly = isLocked || isSubmitted;
+  const isReadOnly = !permissions.inspect || isLocked || isSubmitted;
+
+  const loadEvidence = async (tenantId: string) => {
+    const files = await Promise.all(evidenceKinds.map(async kind => {
+      const { data, error } = await supabase.storage.from(evidenceBucket)
+        .list(`${tenantId}/${inspectionId}/${kind}`);
+      if (error) throw error;
+      return (data || []).map(file => ({ name: file.name, kind }));
+    }));
+    setEvidence(files.flat());
+  };
+
+  const uploadEvidence = async (kind: EvidenceKind, file: File) => {
+    setUploading(true);
+    setEvidenceError("");
+    try {
+      if (!file.size || file.size > 25 * 1024 * 1024) throw new Error("Choose a file between 1 byte and 25 MB.");
+      const name = `${crypto.randomUUID()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+      const path = `${inspection.tenant_id}/${inspectionId}/${kind}/${name}`;
+      const { error } = await supabase.storage.from(evidenceBucket).upload(path, file);
+      if (error) throw error;
+      await loadEvidence(inspection.tenant_id);
+    } catch (error) {
+      setEvidenceError(error instanceof Error ? error.message : "Unable to upload or reload the attachment.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const openEvidence = async ({ name, kind }: EvidenceFile) => {
+    const { data, error } = await supabase.storage.from(evidenceBucket)
+      .createSignedUrl(`${inspection.tenant_id}/${inspectionId}/${kind}/${name}`, 300, {
+        download: name.slice(name.indexOf("_") + 1),
+      });
+    if (error) return setEvidenceError(error.message);
+    window.location.assign(data.signedUrl);
+  };
 
   const fetchData = async () => {
     setLoading(true);
@@ -52,6 +97,7 @@ export default function SupplierReceivingInspectionDetailPage() {
       .from("receiving_inspections")
       .select("*")
       .eq("id", inspectionId)
+      .eq("supplier_id", supplierId)
       .maybeSingle();
 
     if (inspectionRes.error) {
@@ -63,6 +109,13 @@ export default function SupplierReceivingInspectionDetailPage() {
     const data = inspectionRes.data;
 
     setInspection(data);
+    const { data: access } = await supabase.rpc("qualisphere_receiving_inspection_permissions");
+    setPermissions({ create: access?.create === true, inspect: access?.inspect === true });
+    setEvidence([]);
+    setEvidenceError("");
+    if (data?.tenant_id) {
+      await loadEvidence(data.tenant_id).catch(() => setEvidenceError("Unable to load inspection attachments."));
+    }
     setPartRevision(data?.part_revision || "");
     setPartDescription(data?.part_description || "");
     setReceivingInspectionProcedure(data?.receiving_inspection_procedure || "");
@@ -179,6 +232,11 @@ export default function SupplierReceivingInspectionDetailPage() {
   };
 
   const submitForApproval = async () => {
+    if (!permissions.inspect || uploading) return;
+    if (!evidence.some(file => file.kind === "inspection")) {
+      alert("Attach the completed QA inspection record before submitting.");
+      return;
+    }
     if (isLocked) {
       alert("This inspection is already approved/locked.");
       return;
@@ -242,6 +300,7 @@ export default function SupplierReceivingInspectionDetailPage() {
   };
 
   const createNcmrFromInspection = async () => {
+    if (!permissions.inspect) return;
     if (isLocked) {
       alert("This inspection is approved/locked and cannot be changed.");
       return;
@@ -572,6 +631,37 @@ export default function SupplierReceivingInspectionDetailPage() {
       </section>
 
       <section style={sectionStyle}>
+        <h2 style={{ marginTop: 0 }}>Inspection Attachments</h2>
+        {evidenceKinds.map(kind => {
+          const title = kind === "receipt" ? "Receiving documents" : "Completed QA inspection record";
+          const canUpload = !isLocked && !isSubmitted && (kind === "receipt" ? permissions.create : permissions.inspect);
+          const files = evidence.filter(file => file.kind === kind);
+          return (
+            <div key={kind}>
+              <h3>{title}</h3>
+              {files.length ? <ul>{files.map(file => (
+                <li key={file.name}>
+                  <button type="button" onClick={() => void openEvidence(file)}>
+                    {file.name.slice(file.name.indexOf("_") + 1)}
+                  </button>
+                </li>
+              ))}</ul> : <p>No files attached.</p>}
+              {canUpload && <label>
+                Attach {title.toLowerCase()}{" "}
+                <input type="file" disabled={uploading} onChange={event => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void uploadEvidence(kind, file);
+                }} />
+              </label>}
+            </div>
+          );
+        })}
+        {uploading && <p role="status">Uploading attachment…</p>}
+        {evidenceError && <p role="alert">{evidenceError}</p>}
+      </section>
+
+      <section style={sectionStyle}>
         <h2 style={{ marginTop: 0 }}>Inspection Results</h2>
 
         <FieldInput label="Inspection Date">
@@ -699,6 +789,7 @@ export default function SupplierReceivingInspectionDetailPage() {
         </FieldInput>
 
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          {permissions.inspect && <>
           <button onClick={saveInspection} disabled={isReadOnly} style={buttonDisabledStyle(isReadOnly)}>
             Save Inspection
           </button>
@@ -706,8 +797,8 @@ export default function SupplierReceivingInspectionDetailPage() {
           <button
             type="button"
             onClick={submitForApproval}
-            disabled={isReadOnly}
-            style={buttonDisabledStyle(isReadOnly)}
+            disabled={isReadOnly || uploading}
+            style={buttonDisabledStyle(isReadOnly || uploading)}
           >
             {isSubmitted ? "Submitted for Approval" : "Submit for Approval"}
           </button>
@@ -719,6 +810,8 @@ export default function SupplierReceivingInspectionDetailPage() {
           >
             Create NCMR from Inspection
           </button>
+
+          </>}
 
           <button type="button" onClick={printAuditRecord} style={secondaryButtonStyle}>
             Print Audit Record

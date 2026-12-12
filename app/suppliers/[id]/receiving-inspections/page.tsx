@@ -18,6 +18,7 @@ export default function SupplierReceivingInspectionsPage() {
   const params = useParams<{ id: string }>();
   const supplierId = params.id;
 
+  const [canCreate, setCanCreate] = useState(false);
   const [supplier, setSupplier] = useState<any>(null);
   const [inspections, setInspections] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,6 +45,8 @@ export default function SupplierReceivingInspectionsPage() {
     }
 
     setSupplier(supplierRes.data);
+    const { data: permissions } = await supabase.rpc("qualisphere_receiving_inspection_permissions");
+    setCanCreate(permissions?.create === true);
 
     const inspectionRes = await supabase
       .from("receiving_inspections")
@@ -113,9 +116,7 @@ export default function SupplierReceivingInspectionsPage() {
       p_details: `Receiving inspection created for supplier ${supplier?.supplier_name || "supplier"}.`,
     });
 
-    alert("Receiving inspection created.");
-    resetCreateInspectionForm();
-    fetchData();
+    window.location.assign(`/suppliers/${supplierId}/receiving-inspections/${data.id}`);
   };
 
   if (loading) {
@@ -168,7 +169,7 @@ export default function SupplierReceivingInspectionsPage() {
         </ActionToolbar>
       </div>
 
-      <SectionCard
+      {canCreate && <SectionCard
         title="Create Receiving Inspection"
         subtitle="Create a receiving inspection record only when incoming material inspection is required."
         defaultOpen={showCreateInspection}
@@ -237,7 +238,7 @@ export default function SupplierReceivingInspectionsPage() {
             </ActionToolbar>
           </div>
         ) : null}
-      </SectionCard>
+      </SectionCard>}
 
       <SectionCard
         title="Inspection History"
@@ -247,8 +248,8 @@ export default function SupplierReceivingInspectionsPage() {
         {inspections.length === 0 ? (
           <EmptyStateCard
             title="No receiving inspections recorded"
-            message="Use + Add Inspection when incoming material requires inspection tracking."
-            action={
+            message={canCreate ? "Use + Add Inspection when incoming material requires inspection tracking." : "New inspection requests will appear here."}
+            action={canCreate ? (
               <button
                 type="button"
                 onClick={() => setShowCreateInspection(true)}
@@ -256,7 +257,7 @@ export default function SupplierReceivingInspectionsPage() {
               >
                 + Add Inspection
               </button>
-            }
+            ) : undefined}
           />
         ) : (
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
