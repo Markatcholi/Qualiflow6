@@ -1,14 +1,13 @@
 insert into public.security_roles(code,label,category,description,is_assignable,is_active)
 values
   ('supply_chain_specialist','Supply Chain Specialist','Receiving Inspection','Create receiving inspection requests and attach receiving documents.',true,true),
-  ('receiving_inspector','Receiving Inspector','Receiving Inspection','Perform and submit receiving inspections with QA evidence.',true,true),
-  ('receiving_inspection_approver','Receiving Inspection Approver','Receiving Inspection','Review, sign and lock submitted receiving inspections.',true,true)
+  ('receiving_inspector','Receiving Inspector','Receiving Inspection','Perform, approve and lock receiving inspections.',true,true)
 on conflict(code) do nothing;
 
 insert into public.customer_roles(tenant_id,role_name,description)
 select t.id,r.label,r.description
 from public.tenants t cross join public.security_roles r
-where not t.is_internal and r.code in ('supply_chain_specialist','receiving_inspector','receiving_inspection_approver')
+where not t.is_internal and r.code in ('supply_chain_specialist','receiving_inspector')
 and not exists (
   select 1 from public.customer_roles c where c.tenant_id=t.id and lower(trim(c.role_name))=lower(r.label)
 )
@@ -43,8 +42,7 @@ as $$
   )
   select jsonb_build_object(
     'create', exists(select 1 from roles where code in ('supply_chain_specialist','supplier_coordinator')),
-    'inspect', exists(select 1 from roles where code in ('receiving_inspector','supplier_coordinator')),
-    'approve', exists(select 1 from roles where code='receiving_inspection_approver')
+    'inspect', exists(select 1 from roles where code in ('receiving_inspector','supplier_coordinator'))
   );
 $$;
 revoke all on function public.qualisphere_receiving_inspection_permissions() from public, anon;
@@ -134,13 +132,20 @@ begin
   old_status := coalesce(old.approval_status,'draft');
   if coalesce(old.is_locked,false) or old_status='approved' then raise exception 'This inspection is locked.'; end if;
 
-  if old_status='pending_approval' and new.approval_status='approved' then
-    if not (permissions->>'approve')::boolean then raise exception 'Receiving Inspection Approver access is required.'; end if;
-    if (to_jsonb(new)-approval_fields) is distinct from (to_jsonb(old)-approval_fields)
+  if not (permissions->>'inspect')::boolean then raise exception 'Receiving Inspector or Supplier Coordinator access is required.'; end if;
+  if new.approval_status='approved' then
+    if (old_status='pending_approval' and (to_jsonb(new)-approval_fields) is distinct from (to_jsonb(old)-approval_fields))
       or new.is_locked is distinct from true or nullif(trim(new.approval_signature_meaning),'') is null
-      or coalesce(old.inspection_result,'pending')='pending'
-      or ((old.inspection_result ilike '%reject%' or coalesce(old.quantity_rejected,0)>0 or old.automatic_ncmr_required) and old.linked_ncmr_id is null)
+      or coalesce(new.inspection_result,'pending')='pending'
+      or (old_status='draft' and (
+        new.inspection_date is null or coalesce(new.quantity_inspected,0)<=0 or nullif(trim(new.inspector),'') is null
+        or (new.inspection_result='rejected' and (coalesce(new.quantity_rejected,0)<=0 or nullif(trim(new.defect_category),'') is null))
+      ))
+      or ((new.inspection_result ilike '%reject%' or coalesce(new.quantity_rejected,0)>0 or new.automatic_ncmr_required) and new.linked_ncmr_id is null)
     then raise exception 'Complete the disposition and any required NCMR before approving.'; end if;
+    if new.linked_ncmr_id is distinct from old.linked_ncmr_id or new.ncmr_created is distinct from old.ncmr_created then
+      raise exception 'Link any required NCMR before completing the inspection.';
+    end if;
     new.approved_by := actor;
     new.locked_by := actor;
     new.approved_at := clock_timestamp();
@@ -148,7 +153,6 @@ begin
     return new;
   end if;
 
-  if not (permissions->>'inspect')::boolean then raise exception 'Receiving Inspector or Supplier Coordinator access is required.'; end if;
   if old_status='pending_approval' then
     if old.linked_ncmr_id is null and new.linked_ncmr_id is not null
       and (to_jsonb(new)-array['automatic_ncmr_required','linked_ncmr_id','ncmr_created'])
@@ -159,15 +163,7 @@ begin
   if exists(select 1 from unnest(approval_fields) k where k<>'approval_status' and to_jsonb(new)->k is distinct from to_jsonb(old)->k)
   then raise exception 'Approval details require the approval action.'; end if;
   if new.approval_status is distinct from old.approval_status then
-    if new.approval_status is distinct from 'pending_approval' then raise exception 'Invalid inspection status transition.'; end if;
-    if coalesce(new.inspection_result,'pending')='pending' or new.inspection_date is null
-      or coalesce(new.quantity_inspected,0)<=0 or nullif(trim(new.inspector),'') is null
-      or (new.inspection_result='rejected' and (coalesce(new.quantity_rejected,0)<=0 or nullif(trim(new.defect_category),'') is null))
-    then raise exception 'Complete the inspection result, date, quantity and inspector before submission.'; end if;
-    if not exists (
-      select 1 from storage.objects o where o.bucket_id='receiving-inspection-evidence'
-        and storage.foldername(o.name)=array[new.tenant_id::text,new.id::text,'inspection']
-    ) then raise exception 'Attach the completed QA inspection record before submitting.'; end if;
+    raise exception 'Use Complete and Approve to finish the inspection.';
   end if;
   return new;
 end;

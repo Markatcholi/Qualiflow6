@@ -22,7 +22,7 @@ type SupplierOption = {
 
 export default function GlobalReceivingInspectionsPage() {
   const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
-  const [permissions, setPermissions] = useState({ create: false, inspect: false, approve: false });
+  const [permissions, setPermissions] = useState({ create: false, inspect: false });
   const [inspections, setInspections] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreateInspection, setShowCreateInspection] = useState(false);
@@ -93,7 +93,7 @@ export default function GlobalReceivingInspectionsPage() {
 
     setSuppliers(suppliersRes.data || []);
     const { data: access } = await supabase.rpc("qualisphere_receiving_inspection_permissions");
-    setPermissions({ create: access?.create === true, inspect: access?.inspect === true, approve: access?.approve === true });
+    setPermissions({ create: access?.create === true, inspect: access?.inspect === true });
 
     const inspectionRes = await supabase
       .from("receiving_inspections")
@@ -196,7 +196,7 @@ export default function GlobalReceivingInspectionsPage() {
   const canApproveInspection = (inspection: any) => {
     const result = String(inspection.inspection_result || "").toLowerCase();
 
-    if (!permissions.approve || inspection.is_locked || inspection.approval_status === "approved") return false;
+    if (!permissions.inspect || inspection.is_locked || inspection.approval_status === "approved") return false;
     if (inspection.approval_status !== "pending_approval") return false;
     if (!result || result === "pending") return false;
     if (inspectionRequiresNcmr(inspection) && !inspection.linked_ncmr_id) return false;
@@ -1060,7 +1060,7 @@ export default function GlobalReceivingInspectionsPage() {
                           </div>
                         ) : (
                           <textarea
-                            readOnly={!permissions.approve}
+                            readOnly={!permissions.inspect}
                             value={approvalNotesByInspection[inspection.id] || ""}
                             onChange={(e) =>
                               setApprovalNotesByInspection({
@@ -1107,7 +1107,7 @@ export default function GlobalReceivingInspectionsPage() {
                             {inspection.is_locked ? "Print Locked Record" : "Print Record"}
                           </button>
 
-                          {permissions.approve && !isApproved && (
+                          {permissions.inspect && !isApproved && inspection.approval_status === "pending_approval" && (
                             <button
                               type="button"
                               onClick={() => approveInspection(inspection)}
