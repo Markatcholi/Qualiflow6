@@ -231,26 +231,18 @@ export default function SupplierReceivingInspectionDetailPage() {
     fetchData();
   };
 
-  const submitForApproval = async () => {
+  const completeInspection = async () => {
     if (!permissions.inspect || uploading) return;
-    if (!evidence.some(file => file.kind === "inspection")) {
-      alert("Attach the completed QA inspection record before submitting.");
-      return;
-    }
     if (isLocked) {
       alert("This inspection is already approved/locked.");
       return;
     }
-    if (isSubmitted) {
-      alert("This inspection has already been submitted for approval.");
-      return;
-    }
     if (inspectionResult === "pending") {
-      alert("Complete the inspection result before submitting for approval.");
+      alert("Complete the inspection result before completing the inspection.");
       return;
     }
     if (!inspectionDate || !quantityInspected || !inspector.trim()) {
-      alert("Inspection Date, Quantity Inspected, and Inspector are required before submission.");
+      alert("Inspection Date, Quantity Inspected, and Inspector are required before completion.");
       return;
     }
     if (inspectionResult === "rejected" && Number(quantityRejected || 0) <= 0) {
@@ -262,9 +254,13 @@ export default function SupplierReceivingInspectionDetailPage() {
       return;
     }
 
+    const signatureMeaning = "I completed or reviewed the receiving inspection, verified its disposition and approve this record as complete.";
+    if (!window.confirm(`${signatureMeaning} This will lock the inspection.`)) return;
+
     const { error: saveError } = await supabase
       .from("receiving_inspections")
       .update({
+        ...(!isSubmitted && {
         part_revision: partRevision || null,
         part_description: partDescription || null,
         receiving_inspection_procedure: receivingInspectionProcedure || null,
@@ -284,18 +280,21 @@ export default function SupplierReceivingInspectionDetailPage() {
           Number(quantityRejected || 0) > 0 ||
           automaticNcmrRequired,
         notes: notes || null,
-        approval_status: "pending_approval",
+        }),
+        approval_status: "approved",
+        is_locked: true,
+        approval_signature_meaning: signatureMeaning,
       })
       .eq("id", inspectionId);
 
     if (saveError) return alert(saveError.message);
 
     await addAuditLog(
-      "receiving_inspection_submitted_for_approval",
-      "Receiving inspection completed and submitted for approval."
+      "receiving_inspection_approved_locked",
+      "Receiving inspection completed, approved and locked."
     );
 
-    alert("Receiving inspection submitted for approval.");
+    alert("Receiving inspection approved and locked.");
     fetchData();
   };
 
@@ -647,7 +646,7 @@ export default function SupplierReceivingInspectionDetailPage() {
                 </li>
               ))}</ul> : <p>No files attached.</p>}
               {canUpload && <label>
-                Attach {title.toLowerCase()}{" "}
+                Attach {title.toLowerCase()} (optional){" "}
                 <input type="file" disabled={uploading} onChange={event => {
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = "";
@@ -796,11 +795,11 @@ export default function SupplierReceivingInspectionDetailPage() {
 
           <button
             type="button"
-            onClick={submitForApproval}
-            disabled={isReadOnly || uploading}
-            style={buttonDisabledStyle(isReadOnly || uploading)}
+            onClick={completeInspection}
+            disabled={isLocked || uploading}
+            style={buttonDisabledStyle(isLocked || uploading)}
           >
-            {isSubmitted ? "Submitted for Approval" : "Submit for Approval"}
+            Complete and Approve
           </button>
 
           <button
