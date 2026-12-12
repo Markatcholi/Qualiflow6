@@ -119,6 +119,9 @@ export default function MasterDataPage() {
   const [newUserJobTitle, setNewUserJobTitle] = useState("");
   const [newUserDepartment, setNewUserDepartment] = useState("");
   const [newUserStatus, setNewUserStatus] = useState("active");
+  const [functionalCatalog,setFunctionalCatalog]=useState<{code:string;label:string}[]>([]);
+  const [editingFunctionalRole,setEditingFunctionalRole]=useState("");
+  const [internalPermissions,setInternalPermissions]=useState<string[]>([]);
   const [newAccessRoleLabel, setNewAccessRoleLabel] = useState("");
   const [newAccessRoleCategory, setNewAccessRoleCategory] = useState("General");
   const [newAccessRoleDescription, setNewAccessRoleDescription] = useState("");
@@ -852,6 +855,25 @@ export default function MasterDataPage() {
     await fetchUserAdministration();
   };
 
+  const openFunctionalEditor = async (code:string) => {
+    setEditingFunctionalRole("");
+    const [catalog,result]=await Promise.all([
+      supabase.from("functional_permissions").select("code,label").order("code"),
+      supabase.rpc("qualisphere_internal_permission_editor",{p_tenant_id:tenantId,p_role_code:code})
+    ]);
+    if(catalog.error || result.error){alert(catalog.error?.message || result.error?.message);return;}
+    setFunctionalCatalog(catalog.data||[]);
+    setInternalPermissions(result.data||[]);
+    setEditingFunctionalRole(code);
+  };
+  const saveFunctionalEditor = async () => {
+    setSavingAccessRole(true);
+    const {error}=await supabase.rpc("qualisphere_internal_permission_editor",{p_tenant_id:tenantId,p_role_code:editingFunctionalRole,p_permissions:internalPermissions});
+    setSavingAccessRole(false);
+    if(error){alert(error.message);return;}
+    setEditingFunctionalRole("");
+    await fetchUserAdministration();
+  };
   const toggleModuleAccessRole = async (role: SecurityRoleDefinition) => {
     if (!isRoleAdministrator) return;
     const { error } = await supabase.rpc("qualisphere_manage_internal_access_role", {
@@ -1249,12 +1271,17 @@ export default function MasterDataPage() {
                 {securityRoles.map((role) => (
                   <span key={role.code} style={{ border: "1px solid #d1d5db", borderRadius: "999px", padding: "6px 10px", background: role.is_assignable === false ? "#f3f4f6" : "white" }}>
                     <strong>{role.label}</strong> <span style={{ color: "#6b7280" }}>({role.category})</span>{" "}
+                    <button disabled={savingAccessRole} onClick={()=>void openFunctionalEditor(role.code)}>Edit permissions</button>{" "}
                     <button onClick={() => toggleModuleAccessRole(role)} style={{ marginLeft: "6px" }}>
                       {role.is_assignable === false ? "Activate" : "Deactivate"}
                     </button>
                   </span>
                 ))}
               </div>
+              {editingFunctionalRole && <fieldset style={{marginTop:12}}><legend>Functional permissions: {securityRoles.find(r=>r.code===editingFunctionalRole)?.label}</legend>
+                {functionalCatalog.map(p=><label key={p.code} style={{display:"block"}}><input type="checkbox" disabled={savingAccessRole} checked={internalPermissions.includes(p.code)} onChange={e=>setInternalPermissions(old=>e.target.checked?[...old,p.code]:old.filter(code=>code!==p.code))}/> {p.label}</label>)}
+                <button disabled={savingAccessRole} onClick={()=>void saveFunctionalEditor()}>Save permissions</button>{" "}<button disabled={savingAccessRole} onClick={()=>setEditingFunctionalRole("")}>Cancel</button>
+              </fieldset>}
             </details>
           </>
         )}
