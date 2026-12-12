@@ -58,6 +58,8 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
   const [newUserJobTitle, setNewUserJobTitle] = useState("");
   const [newUserDepartment, setNewUserDepartment] = useState("");
   const [newUserStatus, setNewUserStatus] = useState("active");
+  const [permissions, setPermissions] = useState<{code:string;label:string;module_code:string}[]>([]);
+  const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
   const [newRoleName, setNewRoleName] = useState("");
   const [newRoleDescription, setNewRoleDescription] = useState("");
   const [sendingInvitation, setSendingInvitation] = useState("");
@@ -98,7 +100,15 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
   };
 
   useEffect(() => {
-    if (tenantId) load();
+    if (tenantId) {
+      load();
+      setSelectedPermissions([]);
+      setPermissions([]);
+      void Promise.all([supabase.from("functional_permissions").select("code,label,module_code"),supabase.from("tenant_module_access").select("module_code").eq("tenant_id",tenantId).eq("is_enabled",true)]).then(([catalog,modules])=>{
+        if(catalog.error || modules.error){setMessage(catalog.error?.message || modules.error?.message || "Unable to load permissions");return;}
+        setPermissions((catalog.data || []).filter(p=>(modules.data || []).some(m=>m.module_code===p.module_code)));
+      });
+    }
   }, [tenantId]);
 
   const assignmentsByUser = useMemo(() => {
@@ -203,11 +213,11 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
     }
 
     setSavingRole(true);
-    const { error } = await supabase.from("customer_roles").insert({
-      tenant_id: tenantId,
-      role_name: roleName,
-      description: newRoleDescription.trim() || null,
-      is_active: true,
+    const { error } = await supabase.rpc("qualisphere_create_customer_functional_role", {
+      p_tenant_id: tenantId,
+      p_name: roleName,
+      p_description: newRoleDescription.trim() || null,
+      p_permissions: selectedPermissions,
     });
     setSavingRole(false);
 
@@ -216,6 +226,7 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
       return;
     }
 
+    setSelectedPermissions([]);
     setNewRoleName("");
     setNewRoleDescription("");
     setMessage("Company access role added successfully.");
@@ -312,6 +323,10 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
         </p>
         <input value={newRoleName} onChange={(e) => setNewRoleName(e.target.value)} placeholder="Role name" style={inputStyle} />
         <input value={newRoleDescription} onChange={(e) => setNewRoleDescription(e.target.value)} placeholder="Description (optional)" style={{ ...inputStyle, minWidth: 320 }} />
+        <fieldset style={{marginBottom:12}}><legend>Functional permissions (Receiving Inspection pilot)</legend>
+          {permissions.map(p=><label key={p.code} style={{display:"block",marginBottom:6}}><input type="checkbox" checked={selectedPermissions.includes(p.code)} onChange={e=>setSelectedPermissions(old=>e.target.checked?[...old,p.code]:old.filter(code=>code!==p.code))} /> {p.label}</label>)}
+          {!permissions.length && <p>No functional permissions available for enabled modules.</p>}
+        </fieldset>
         <button onClick={saveRole} disabled={savingRole}>{savingRole ? "Adding..." : "Add Module Access Role"}</button>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
           {roles.map((role) => (
