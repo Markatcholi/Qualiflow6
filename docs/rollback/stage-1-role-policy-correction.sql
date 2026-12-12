@@ -1,0 +1,7 @@
+-- Emergency rollback only. Restores known weaker checks; requires explicit approval.
+begin;
+alter policy customer_role_permissions_company_admin_insert on public.customer_role_permissions with check (public.qualisphere_is_company_admin(tenant_id) and exists(select 1 from public.customer_roles cr where cr.id=customer_role_permissions.role_id and cr.tenant_id=cr.tenant_id));
+alter policy customer_role_permissions_company_admin_update on public.customer_role_permissions with check (public.qualisphere_is_company_admin(tenant_id) and exists(select 1 from public.customer_roles cr where cr.id=customer_role_permissions.role_id and cr.tenant_id=cr.tenant_id));
+alter policy tenant_user_role_assignments_company_admin_insert on public.tenant_user_role_assignments with check (public.qualisphere_is_company_admin(tenant_id) and exists(select 1 from public.customer_roles cr where cr.id=tenant_user_role_assignments.role_id and cr.tenant_id=cr.tenant_id and cr.is_active=true) and exists(select 1 from public.tenant_user_profiles tup where tup.tenant_id=tup.tenant_id and lower(tup.user_email)=lower(tup.user_email) and tup.account_status='active'));
+alter policy tenant_user_role_assignments_company_admin_update on public.tenant_user_role_assignments with check (public.qualisphere_is_company_admin(tenant_id));
+commit;
