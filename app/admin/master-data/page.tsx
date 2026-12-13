@@ -98,6 +98,10 @@ type OosLimitItem = {
 };
 
 export default function MasterDataPage() {
+  const [employeeSearch,setEmployeeSearch]=useState("");
+  const [employeeDepartment,setEmployeeDepartment]=useState("");
+  const [employeeStatus,setEmployeeStatus]=useState("");
+  const [employeePage,setEmployeePage]=useState(0);
   const [loading, setLoading] = useState(true);
   const [userEmail, setUserEmail] = useState("");
   const [userRole, setUserRole] = useState("");
@@ -919,6 +923,9 @@ export default function MasterDataPage() {
   const roleLabel = (roleCode: string) =>
     securityRoles.find((role) => role.code === roleCode)?.label || roleCode;
 
+  const filteredEmployees = userDirectory.filter(u => (!employeeDepartment || u.department === employeeDepartment) && (!employeeStatus || u.account_status === employeeStatus) && [u.full_name,u.user_email,u.job_title,u.department,u.manager_email,...assignmentsForUser(u.user_email).map(a => roleLabel(a.role_code))].join(" ").toLowerCase().includes(employeeSearch.trim().toLowerCase()));
+  useEffect(() => {setEmployeePage(p => Math.min(p, Math.max(0, Math.ceil(filteredEmployees.length / 25) - 1)));}, [filteredEmployees.length]);
+
   const inputStyle: React.CSSProperties = {
     padding: "8px",
     marginRight: "8px",
@@ -1302,32 +1309,36 @@ export default function MasterDataPage() {
           </>
         )}
 
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 20 }}>
+          <input aria-label="Search employees" placeholder="Search name, email, job title or role" value={employeeSearch} onChange={e => {setEmployeeSearch(e.target.value);setEmployeePage(0);}} style={inputStyle}/>
+          <select aria-label="Filter department" value={employeeDepartment} onChange={e => {setEmployeeDepartment(e.target.value);setEmployeePage(0);}} style={selectStyle}><option value="">All departments</option>{Array.from(new Set(userDirectory.map(u => u.department).filter(Boolean))).sort().map(d => <option key={d} value={d}>{d}</option>)}</select>
+          <select aria-label="Filter status" value={employeeStatus} onChange={e => {setEmployeeStatus(e.target.value);setEmployeePage(0);}} style={selectStyle}><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
+        </div>
         <div style={{ overflowX: "auto", marginTop: "20px" }}>
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
             <thead>
               <tr>
-                <th style={{ textAlign: "left", padding: "10px", borderBottom: "1px solid #d1d5db" }}>User</th>
-                <th style={{ textAlign: "left", padding: "10px", borderBottom: "1px solid #d1d5db" }}>Employee Name</th>
-                <th style={{ textAlign: "left", padding: "10px", borderBottom: "1px solid #d1d5db" }}>Job Title</th>
+                <th style={{ textAlign: "left", padding: "10px", borderBottom: "1px solid #d1d5db" }}>Employee</th>
                 <th style={{ textAlign: "left", padding: "10px", borderBottom: "1px solid #d1d5db" }}>Department</th>
-                <th style={{ textAlign: "left", padding: "10px", borderBottom: "1px solid #d1d5db" }}>Manager Email</th>
+                <th style={{ textAlign: "left", padding: "10px", borderBottom: "1px solid #d1d5db" }}>Manager</th>
                 <th style={{ textAlign: "left", padding: "10px", borderBottom: "1px solid #d1d5db" }}>Status</th>
                 <th style={{ textAlign: "left", padding: "10px", borderBottom: "1px solid #d1d5db" }}>Company Authority / Module Access</th>
                 <th style={{ textAlign: "left", padding: "10px", borderBottom: "1px solid #d1d5db" }}>Action</th>
               </tr>
             </thead>
             <tbody>
-              {userDirectory.map((user) => (
+              {filteredEmployees.length === 0 && <tr><td colSpan={6} style={{ padding: 12 }}>No matching employees.</td></tr>}
+              {filteredEmployees.slice(employeePage * 25, (employeePage + 1) * 25).map((user) => (
                 <tr key={user.user_email}>
-                  <td style={{ padding: "10px", borderBottom: "1px solid #e5e7eb" }}>{user.user_email}</td>
-                  <td style={{ padding: "10px", borderBottom: "1px solid #e5e7eb" }}>{user.full_name || "Not specified"}</td>
                   <td style={{ padding: "10px", borderBottom: "1px solid #e5e7eb" }}>
-                    {user.job_title || "Not specified"}
+                    <strong>{user.full_name || user.user_email}</strong>
+                    <div style={{ color: "#4b5563", fontSize: 13 }}>{user.user_email}</div>
+                    <div style={{ color: "#4b5563", fontSize: 13 }}>{user.job_title || "Not specified"}</div>
                   </td>
                   <td style={{ padding: "10px", borderBottom: "1px solid #e5e7eb" }}>
                     {user.department || "Not specified"}
                   </td>
-                  <td style={{ padding: "10px", borderBottom: "1px solid #e5e7eb" }}>{user.manager_email || "Not assigned"}</td>
+                  <td style={{ padding: "10px", borderBottom: "1px solid #e5e7eb" }}>{user.manager_email ? <span title={user.manager_email}>{userDirectory.find(m => m.user_email.toLowerCase() === user.manager_email.toLowerCase())?.full_name || user.manager_email}</span> : "Not assigned"}</td>
                   <td style={{ padding: "10px", borderBottom: "1px solid #e5e7eb" }}>
                     {user.account_status === "active"
                       ? "Active"
@@ -1340,7 +1351,7 @@ export default function MasterDataPage() {
                     {assignmentsForUser(user.user_email).length === 0 ? (
                       <span style={{ color: "#6b7280" }}>No module access assigned</span>
                     ) : (
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                      <details><summary style={{ cursor: "pointer", color: "#4b5563" }}>{assignmentsForUser(user.user_email).length} assigned roles</summary><div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: 8 }}>
                         {assignmentsForUser(user.user_email).map((assignment) => (
                           <span
                             key={assignment.id}
@@ -1368,10 +1379,11 @@ export default function MasterDataPage() {
                             ) : null}
                           </span>
                         ))}
-                      </div>
+                      </div></details>
                     )}
                   </td>
                   <td style={{ padding: "10px", borderBottom: "1px solid #e5e7eb", whiteSpace: "nowrap" }}>
+                    <details><summary style={{ cursor: "pointer" }}>Actions</summary><div style={{ display: "grid", gap: 6, marginTop: 6 }}>
                     {isRoleAdministrator ? (
                       <button
                         onClick={() => {
@@ -1390,16 +1402,22 @@ export default function MasterDataPage() {
                       <span style={{ color: "#6b7280" }}>—</span>
                     )}
                     {isCompanyAdministrator ? <button
-                      style={{marginLeft:8}}
+                      style={{marginLeft:0}}
                       disabled={Boolean(sendingInvitation) || user.account_status!=="active" || !companyMembers.some(m=>m.user_email.toLowerCase()===user.user_email.toLowerCase() && m.membership_status==="active")}
                       onClick={()=>sendInvitation(user.user_email)}>
                       {sendingInvitation===user.user_email ? "Sending…" : "Send / Resend Invitation"}
                     </button> : null}
+                    </div></details>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
+            <span>{filteredEmployees.length} matching employees · Page {employeePage + 1} of {Math.max(1, Math.ceil(filteredEmployees.length / 25))}</span>
+            <button disabled={employeePage === 0} onClick={() => setEmployeePage(p => Math.max(0, p - 1))}>Previous</button>
+            <button disabled={(employeePage + 1) * 25 >= filteredEmployees.length} onClick={() => setEmployeePage(p => p + 1)}>Next</button>
+          </div>
         </div>
 
         <div style={{ marginTop: "20px", padding: "14px", background: "#f8fafc", borderRadius: "8px" }}>
