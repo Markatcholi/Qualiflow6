@@ -1271,21 +1271,33 @@ export default function MasterDataPage() {
                   {savingAccessRole ? "Adding..." : "Add Module Access Role"}
                 </button>
               </div>
-              <div style={{ marginTop: "12px", display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                {securityRoles.map((role) => (
-                  <span key={role.code} style={{ border: "1px solid #d1d5db", borderRadius: "999px", padding: "6px 10px", background: role.is_assignable === false ? "#f3f4f6" : "white" }}>
-                    <strong>{role.label}</strong> <span style={{ color: "#6b7280" }}>({role.category})</span>{" "}
-                    <button disabled={savingAccessRole} onClick={()=>void openFunctionalEditor(role.code)}>Edit permissions</button>{" "}
-                    <button onClick={() => toggleModuleAccessRole(role)} style={{ marginLeft: "6px" }}>
-                      {role.is_assignable === false ? "Activate" : "Deactivate"}
-                    </button>
-                  </span>
+              <div style={{ marginTop: 12, display: "grid", gap: 8 }}>
+                {Array.from(new Set(securityRoles.map(role => role.category || "General"))).sort().map(category => (
+                  <details key={category} style={{ border: "1px solid #d1d5db", borderRadius: 8, background: "white", padding: 10 }}>
+                    <summary style={{ cursor: "pointer", fontWeight: 600 }}>{category} ({securityRoles.filter(role => (role.category || "General") === category).length})</summary>
+                    {securityRoles.filter(role => (role.category || "General") === category).map(role => (
+                      <div key={role.code} style={{ marginTop: 8, padding: 10, border: "1px solid #e5e7eb", borderRadius: 6, background: role.is_assignable === false ? "#f3f4f6" : "white" }}>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                          <strong>{role.label}</strong>
+                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                            <button disabled={savingAccessRole} onClick={() => void openFunctionalEditor(role.code)}>Edit permissions</button>
+                            <button disabled={savingAccessRole} onClick={() => toggleModuleAccessRole(role)}>{role.is_assignable === false ? "Activate" : "Deactivate"}</button>
+                          </div>
+                        </div>
+                        {editingFunctionalRole === role.code && <fieldset style={{ marginTop: 12, padding: 12, border: "1px solid #d1d5db", borderRadius: 6 }}>
+                          <legend>Functional permissions</legend>
+                          <p style={{ color: "#4b5563", margin: "0 0 8px" }}>Select any available functions. Currently, Receiving Inspection permissions are available; other modules will be added later.</p>
+                          {functionalCatalog.map(p => <label key={p.code} style={{ display: "block", marginBottom: 8 }}><input type="checkbox" disabled={savingAccessRole} checked={internalPermissions.includes(p.code)} onChange={e => setInternalPermissions(old => e.target.checked ? [...old, p.code] : old.filter(code => code !== p.code))}/> {p.label}</label>)}
+                          <div style={{ display: "flex", gap: 8 }}>
+                            <button disabled={savingAccessRole} onClick={() => void saveFunctionalEditor()}>Save permissions</button>
+                            <button disabled={savingAccessRole} onClick={() => setEditingFunctionalRole("")}>Cancel</button>
+                          </div>
+                        </fieldset>}
+                      </div>
+                    ))}
+                  </details>
                 ))}
               </div>
-              {editingFunctionalRole && <fieldset style={{marginTop:12}}><legend>Functional permissions: {securityRoles.find(r=>r.code===editingFunctionalRole)?.label}</legend>
-                {functionalCatalog.map(p=><label key={p.code} style={{display:"block"}}><input type="checkbox" disabled={savingAccessRole} checked={internalPermissions.includes(p.code)} onChange={e=>setInternalPermissions(old=>e.target.checked?[...old,p.code]:old.filter(code=>code!==p.code))}/> {p.label}</label>)}
-                <button disabled={savingAccessRole} onClick={()=>void saveFunctionalEditor()}>Save permissions</button>{" "}<button disabled={savingAccessRole} onClick={()=>setEditingFunctionalRole("")}>Cancel</button>
-              </fieldset>}
             </details>
           </>
         )}
