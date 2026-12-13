@@ -22,6 +22,7 @@ type CustomerRole = {
   id: string;
   tenant_id: string;
   role_name: string;
+  category: string;
   description: string | null;
   is_active: boolean;
 };
@@ -58,6 +59,16 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
   const [newUserJobTitle, setNewUserJobTitle] = useState("");
   const [newUserDepartment, setNewUserDepartment] = useState("");
   const [newUserStatus, setNewUserStatus] = useState("active");
+  const [permissions, setPermissions] = useState<{code:string;label:string;module_code:string}[]>([]);
+  const [editingRoleId, setEditingRoleId] = useState("");
+  const [editingPermissions, setEditingPermissions] = useState<string[]>([]);
+  const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
+  const [permissionReady,setPermissionReady]=useState(false);
+  const [newRoleCategory,setNewRoleCategory]=useState("General");
+  const [employeeSearch,setEmployeeSearch]=useState("");
+  const [employeeDepartment,setEmployeeDepartment]=useState("");
+  const [employeeStatus,setEmployeeStatus]=useState("");
+  const [employeePage,setEmployeePage]=useState(0);
   const [newRoleName, setNewRoleName] = useState("");
   const [newRoleDescription, setNewRoleDescription] = useState("");
   const [sendingInvitation, setSendingInvitation] = useState("");
@@ -72,10 +83,10 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
   const load = async () => {
     const [usersRes, rolesRes, assignmentsRes, employeesRes, membersRes] = await Promise.all([
       supabase.from("tenant_user_profiles").select("*").eq("tenant_id", tenantId).order("user_email"),
-      supabase.from("customer_roles").select("id,tenant_id,role_name,description,is_active").eq("tenant_id", tenantId).order("role_name"),
+      supabase.from("customer_roles").select("id,tenant_id,role_name,description,is_active,category").eq("tenant_id", tenantId).order("role_name"),
       supabase
         .from("tenant_user_role_assignments")
-        .select("id,tenant_id,user_email,role_id,is_active,customer_roles(id,tenant_id,role_name,description,is_active)")
+        .select("id,tenant_id,user_email,role_id,is_active,customer_roles(id,tenant_id,role_name,description,is_active,category)")
         .eq("tenant_id", tenantId)
         .eq("is_active", true)
         .order("user_email"),
@@ -98,7 +109,21 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
   };
 
   useEffect(() => {
-    if (tenantId) load();
+    if (tenantId) {
+      load();
+      setPermissionReady(false);
+      setEditingRoleId("");
+      setSelectedPermissions([]);
+      setPermissions([]);
+      let cancelled=false;
+      void Promise.all([supabase.from("functional_permissions").select("code,label,module_code"),supabase.from("tenant_module_access").select("module_code").eq("tenant_id",tenantId).eq("is_enabled",true)]).then(([catalog,modules])=>{
+        if(cancelled)return;
+        if(catalog.error || modules.error){setMessage(catalog.error?.message || modules.error?.message || "Unable to load permissions");return;}
+        setPermissions((catalog.data || []).filter(p=>(modules.data || []).some(m=>m.module_code===p.module_code)));
+        setPermissionReady(true);
+      });
+      return ()=>{cancelled=true;};
+    }
   }, [tenantId]);
 
   const assignmentsByUser = useMemo(() => {
@@ -196,6 +221,7 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
   };
 
   const saveRole = async () => {
+    if(!permissionReady || savingRole)return;
     const roleName = newRoleName.trim();
     if (!roleName) {
       setMessage("Role name is required.");
@@ -203,11 +229,12 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
     }
 
     setSavingRole(true);
-    const { error } = await supabase.from("customer_roles").insert({
-      tenant_id: tenantId,
-      role_name: roleName,
-      description: newRoleDescription.trim() || null,
-      is_active: true,
+    const { error } = await supabase.rpc("qualisphere_create_customer_functional_role", {
+      p_tenant_id: tenantId,
+      p_name: roleName,
+      p_description: newRoleDescription.trim() || null,
+      p_permissions: selectedPermissions,
+      p_category: newRoleCategory.trim() || "General",
     });
     setSavingRole(false);
 
@@ -216,12 +243,32 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
       return;
     }
 
+    setSelectedPermissions([]);
     setNewRoleName("");
+    setNewRoleCategory("General");
     setNewRoleDescription("");
     setMessage("Company access role added successfully.");
     await load();
   };
 
+  const editPermissions = async (role: CustomerRole) => {
+    if(!permissionReady || savingRole)return;
+    setSavingRole(true);
+    setEditingRoleId("");
+    const {data,error}=await supabase.from("customer_role_permissions").select("permission_code").eq("tenant_id",tenantId).eq("role_id",role.id);
+    setSavingRole(false);
+    if(error){setMessage(error.message);return;}
+    setEditingPermissions((data||[]).map(p=>p.permission_code).filter(code=>permissions.some(p=>p.code===code)));
+    setEditingRoleId(role.id);
+  };
+  const savePermissions = async () => {
+    if(!permissionReady || !editingRoleId || savingRole)return;
+    setSavingRole(true);
+    const {error}=await supabase.rpc("qualisphere_edit_customer_functional_permissions",{p_tenant_id:tenantId,p_role_id:editingRoleId,p_permissions:editingPermissions});
+    setSavingRole(false);
+    if(error){setMessage(error.message);return;}
+    setEditingRoleId("");setMessage("Role permissions updated.");await load();
+  };
   const toggleRole = async (role: CustomerRole) => {
     const { error } = await supabase
       .from("customer_roles")
@@ -262,6 +309,8 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
     await load();
   };
 
+  const filteredEmployees=users.filter(u=>(!employeeDepartment || u.department===employeeDepartment)&&(!employeeStatus || u.account_status===employeeStatus)&&[u.full_name,u.user_email,u.job_title,u.department,u.manager_email,...(assignmentsByUser.get(u.user_email.toLowerCase())||[]).map(roleNameForAssignment)].join(" ").toLowerCase().includes(employeeSearch.trim().toLowerCase()));
+  useEffect(()=>{setEmployeePage(p=>Math.min(p,Math.max(0,Math.ceil(filteredEmployees.length/25)-1)));},[filteredEmployees.length]);
   return (
     <section id="user-administration" style={{ border: "1px solid #ccc", padding: 16, marginBottom: 20, borderRadius: 8 }}>
       <h2>User Administration</h2>
@@ -311,59 +360,71 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
           QualiSphere provides generic starter roles. Your company may add roles or deactivate starter roles without changing another Company Account.
         </p>
         <input value={newRoleName} onChange={(e) => setNewRoleName(e.target.value)} placeholder="Role name" style={inputStyle} />
+        <input value={newRoleCategory} onChange={e=>setNewRoleCategory(e.target.value)} placeholder="Module / category" style={inputStyle}/>
         <input value={newRoleDescription} onChange={(e) => setNewRoleDescription(e.target.value)} placeholder="Description (optional)" style={{ ...inputStyle, minWidth: 320 }} />
-        <button onClick={saveRole} disabled={savingRole}>{savingRole ? "Adding..." : "Add Module Access Role"}</button>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
-          {roles.map((role) => (
-            <span key={role.id} style={{ border: "1px solid #d1d5db", borderRadius: 999, padding: "6px 10px", background: role.is_active ? "white" : "#f3f4f6" }}>
-              <strong>{role.role_name}</strong>
-              {role.description ? <span style={{ color: "#6b7280" }}> — {role.description}</span> : null}
-              <button onClick={() => toggleRole(role)} style={{ marginLeft: 8 }}>{role.is_active ? "Deactivate" : "Activate"}</button>
-            </span>
-          ))}
+        <fieldset style={{marginBottom:12}}><legend>Functional permissions (Receiving Inspection pilot)</legend>
+          {permissions.map(p=><label key={p.code} style={{display:"block",marginBottom:6}}><input type="checkbox" checked={selectedPermissions.includes(p.code)} onChange={e=>setSelectedPermissions(old=>e.target.checked?[...old,p.code]:old.filter(code=>code!==p.code))} /> {p.label}</label>)}
+          {!permissions.length && <p>No functional permissions available for enabled modules.</p>}
+        </fieldset>
+        <button onClick={saveRole} disabled={savingRole || !permissionReady}>{savingRole ? "Adding..." : "Add Module Access Role"}</button>
+        <div style={{display:"grid",gap:8,marginTop:14}}>
+          {Array.from(new Set(roles.map(r=>r.category || "General"))).sort().map(category=><details key={category} style={{border:"1px solid #d1d5db",borderRadius:8,padding:10,background:"white"}}>
+            <summary style={{cursor:"pointer",fontWeight:600}}>{category} ({roles.filter(r=>(r.category || "General")===category).length})</summary>
+            {roles.filter(r=>(r.category || "General")===category).map(role=><div key={role.id} style={{marginTop:8,padding:10,border:"1px solid #e5e7eb",borderRadius:6,background:role.is_active?"white":"#f3f4f6"}}>
+              <div style={{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8}}><div><strong>{role.role_name}</strong>{role.description && <div style={{color:"#6b7280"}}>{role.description}</div>}</div><div><button disabled={savingRole || !permissionReady || !permissions.length} onClick={()=>void editPermissions(role)}>Edit permissions</button>{" "}<button disabled={savingRole} onClick={()=>void toggleRole(role)}>{role.is_active?"Deactivate":"Activate"}</button></div></div>
+              {editingRoleId===role.id && <fieldset style={{marginTop:12,padding:12,borderRadius:6}}><legend>Functional permissions</legend>
+                {permissions.map(p=><label key={p.code} style={{display:"block",marginBottom:8}}><input type="checkbox" disabled={savingRole} checked={editingPermissions.includes(p.code)} onChange={e=>setEditingPermissions(old=>e.target.checked?[...old,p.code]:old.filter(code=>code!==p.code))}/> {p.label}</label>)}
+                <button disabled={savingRole} onClick={()=>void savePermissions()}>Save permissions</button>{" "}<button disabled={savingRole} onClick={()=>setEditingRoleId("")}>Cancel</button>
+              </fieldset>}
+            </div>)}
+          </details>)}
         </div>
       </details>
 
+      <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:20}}>
+        <input aria-label="Search employees" placeholder="Search name, email, job title or role" value={employeeSearch} onChange={e=>{setEmployeeSearch(e.target.value);setEmployeePage(0);}} style={inputStyle}/>
+        <select aria-label="Filter department" value={employeeDepartment} onChange={e=>{setEmployeeDepartment(e.target.value);setEmployeePage(0);}} style={selectStyle}><option value="">All departments</option>{Array.from(new Set(users.map(u=>u.department||"").filter(Boolean))).sort().map(d=><option key={d}>{d}</option>)}</select>
+        <select aria-label="Filter status" value={employeeStatus} onChange={e=>{setEmployeeStatus(e.target.value);setEmployeePage(0);}} style={selectStyle}><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
+      </div>
       <div style={{ overflowX: "auto", marginTop: 20 }}>
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead>
             <tr>
-              <th style={{ textAlign: "left", padding: 10, borderBottom: "1px solid #d1d5db" }}>Employee Name / Email</th>
-              <th style={{ textAlign: "left", padding: 10, borderBottom: "1px solid #d1d5db" }}>Job Title</th>
+              <th style={{ textAlign: "left", padding: 10, borderBottom: "1px solid #d1d5db" }}>Employee</th>
               <th style={{ textAlign: "left", padding: 10, borderBottom: "1px solid #d1d5db" }}>Department</th>
-              <th style={{ textAlign: "left", padding: 10, borderBottom: "1px solid #d1d5db" }}>Manager Email</th>
+              <th style={{ textAlign: "left", padding: 10, borderBottom: "1px solid #d1d5db" }}>Manager</th>
               <th style={{ textAlign: "left", padding: 10, borderBottom: "1px solid #d1d5db" }}>Status</th>
               <th style={{ textAlign: "left", padding: 10, borderBottom: "1px solid #d1d5db" }}>Company Authority / Module Access</th>
               <th style={{ textAlign: "left", padding: 10, borderBottom: "1px solid #d1d5db" }}>Action</th>
             </tr>
           </thead>
           <tbody>
-            {users.map((user) => {
+            {filteredEmployees.length===0 && <tr><td colSpan={6}>No matching employees.</td></tr>}
+            {filteredEmployees.slice(employeePage*25,(employeePage+1)*25).map((user) => {
               const userAssignments = assignmentsByUser.get(user.user_email.toLowerCase()) || [];
               return (
                 <tr key={user.id}>
-                  <td style={{ padding: 10, borderBottom: "1px solid #e5e7eb" }}><strong>{user.full_name || "Not specified"}</strong><div>{user.user_email}</div></td>
-                  <td style={{ padding: 10, borderBottom: "1px solid #e5e7eb" }}>{user.job_title || "Not specified"}</td>
+                  <td style={{ padding: 10, borderBottom: "1px solid #e5e7eb" }}><strong>{user.full_name || "Not specified"}</strong><div style={{fontSize:13,color:"#4b5563"}}>{user.user_email}</div><div style={{fontSize:13,color:"#4b5563"}}>{user.job_title || "Not specified"}</div></td>
                   <td style={{ padding: 10, borderBottom: "1px solid #e5e7eb" }}>{user.department || "Not specified"}</td>
-                  <td style={{ padding: 10, borderBottom: "1px solid #e5e7eb" }}>{user.manager_email || "No manager"}</td>
+                  <td style={{ padding: 10, borderBottom: "1px solid #e5e7eb" }}>{user.manager_email ? <span title={user.manager_email}>{managers.find(m=>m.email.toLowerCase()===user.manager_email?.toLowerCase())?.name || user.manager_email}</span> : "Not assigned"}</td>
                   <td style={{ padding: 10, borderBottom: "1px solid #e5e7eb" }}>{user.account_status === "active" ? "Active" : "Inactive"}</td>
                   <td style={{ padding: 10, borderBottom: "1px solid #e5e7eb" }}>
                     <div style={{fontWeight:700,marginBottom:6}}>{companyAccess.some(m=>m.user_email.toLowerCase()===user.user_email.toLowerCase()&&m.membership_role==="company_admin") ? "Company Administrator" : "Company Member"}</div>
                     {userAssignments.length === 0 ? (
                       <span style={{ color: "#6b7280" }}>No module access assigned</span>
                     ) : (
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                      <details><summary style={{cursor:"pointer"}}>{userAssignments.length} assigned roles</summary><div style={{ display: "flex", flexWrap: "wrap", gap: 8,marginTop:8 }}>
                         {userAssignments.map((assignment) => (
                           <span key={assignment.id} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#ede9fe", color: "#5b21b6", padding: "6px 8px", borderRadius: 999, fontWeight: 700 }}>
                             {roleNameForAssignment(assignment)}
                             <button disabled={coordinatorRoles.some(role => role.title.slice(0, -1).toLowerCase() === roleNameForAssignment(assignment).trim().toLowerCase())} onClick={() => removeAssignment(assignment.id)} style={{ border: "none", background: "transparent", cursor: "pointer", fontWeight: 900 }} title="Remove role">×</button>
                           </span>
                         ))}
-                      </div>
+                      </div></details>
                     )}
                   </td>
                   <td style={{ padding: 10, borderBottom: "1px solid #e5e7eb" }}>
-                    <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"nowrap",width:"max-content"}}>
+                    <details><summary style={{cursor:"pointer"}}>Actions</summary><div style={{display:"grid",gap:6,marginTop:6}}> 
                     <button type="button" style={actionButtonStyle} onClick={() => {
                       setNewUserFullName(user.full_name || "");
                       setNewUserManagerEmail(user.manager_email || "");
@@ -376,7 +437,7 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
                     {user.account_status === "active" && <button type="button" style={actionButtonStyle} disabled={!!sendingInvitation} onClick={()=>void sendInvitation(user)}>
                       {sendingInvitation===user.user_email ? "Sending..." : "Send / Resend Invitation"}
                     </button>}
-                    </div>
+                    </div></details>
                     {invitationResults[user.user_email] && <div role="status" style={{fontSize:12,marginTop:6}}>{invitationResults[user.user_email]}</div>}
                   </td>
                 </tr>
@@ -384,6 +445,7 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
             })}
           </tbody>
         </table>
+        <div style={{display:"flex",gap:12,alignItems:"center",marginTop:12}}><span>{filteredEmployees.length} matching employees · Page {employeePage+1} of {Math.max(1,Math.ceil(filteredEmployees.length/25))}</span><button disabled={employeePage===0} onClick={()=>setEmployeePage(p=>p-1)}>Previous</button><button disabled={(employeePage+1)*25>=filteredEmployees.length} onClick={()=>setEmployeePage(p=>p+1)}>Next</button></div>
       </div>
     </section>
   );
