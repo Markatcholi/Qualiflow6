@@ -432,7 +432,6 @@ export default function SupplierReceivingInspectionDetailPage() {
             ${printField("Lot Number", inspection?.lot_number)}
             ${printField("Work Order", inspection?.work_order)}
             ${printField("Receipt Date", displayDate(inspection?.receipt_date))}
-            ${printField("Quantity Received", inspection?.quantity_received)}
             ${printField("Receiving Inspection Procedure", receivingInspectionProcedure)}
             ${printField("Procedure Revision", receivingInspectionProcedureRevision)}
           </div>
@@ -440,9 +439,6 @@ export default function SupplierReceivingInspectionDetailPage() {
           <h2>Inspection Results</h2>
           <div class="grid">
             ${printField("Inspection Date", displayDate(inspectionDate))}
-            ${printField("Quantity Inspected", quantityInspected)}
-            ${printField("Quantity Accepted", quantityAccepted)}
-            ${printField("Quantity Rejected", quantityRejected)}
             ${printField("Inspection Result", inspectionResult)}
             ${printField("Defect Category", defectCategory)}
             ${printField("Defect Description", defectDescription, TruePlaceholder)}
