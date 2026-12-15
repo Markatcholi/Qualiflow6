@@ -432,6 +432,8 @@ export default function SupplierReceivingInspectionDetailPage() {
             ${printField("Lot Number", inspection?.lot_number)}
             ${printField("Work Order", inspection?.work_order)}
             ${printField("Receipt Date", displayDate(inspection?.receipt_date))}
+            ${printField("Created By", inspection?.created_by)}
+            ${printField("Created At", displayDate(inspection?.created_at, true))}
             ${printField("Receiving Inspection Procedure", receivingInspectionProcedure)}
             ${printField("Procedure Revision", receivingInspectionProcedureRevision)}
           </div>
@@ -444,7 +446,9 @@ export default function SupplierReceivingInspectionDetailPage() {
             ${printField("Defect Description", defectDescription, TruePlaceholder)}
             ${printField("COA Verified", coaVerified ? "Yes" : "No")}
             ${printField("Documents Verified", documentsVerified ? "Yes" : "No")}
-            ${printField("Inspector", inspector)}
+            ${printField("Physical Inspector", inspector)}
+            ${printField("Inspection Recorded By (last update)", inspection?.inspection_recorded_by || "Not recorded")}
+            ${printField("Inspection Recorded At (last update)", displayDate(inspection?.inspection_recorded_at, true) || "Not recorded")}
             ${printField("NCMR Required", automaticNcmrRequired ? "Yes" : "No")}
             ${printField("Notes", notes, TruePlaceholder)}
           </div>
@@ -579,13 +583,17 @@ export default function SupplierReceivingInspectionDetailPage() {
             <Field label="Lot Number" value={inspection.lot_number} />
             <Field label="Work Order" value={inspection.work_order} />
             <Field label="Receipt Date" value={displayDate(inspection.receipt_date)} />
+            <Field label="Created By" value={inspection.created_by} />
+            <Field label="Created At" value={displayDate(inspection.created_at, true)} />
           </div>
         </section>
         <section style={sectionStyle}>
           <h2 style={{ marginTop: 0 }}>Inspection Results</h2>
           <div style={gridStyle}>
             <Field label="Inspection Date" value={displayDate(inspection.inspection_date)} />
-            <Field label="Inspector" value={inspection.inspector} />
+            <Field label="Physical Inspector" value={inspection.inspector} />
+            <Field label="Inspection Recorded By (last update)" value={inspection.inspection_recorded_by || "Not recorded"} />
+            <Field label="Inspection Recorded At (last update)" value={displayDate(inspection.inspection_recorded_at, true) || "Not recorded"} />
             <Field label="Inspection Result" value={displayStatus(inspection.inspection_result)} />
             <Field label="Receiving Inspection Procedure" value={inspection.receiving_inspection_procedure} />
             <Field label="Procedure Revision" value={inspection.receiving_inspection_procedure_revision} />
@@ -608,7 +616,9 @@ export default function SupplierReceivingInspectionDetailPage() {
           <Field label="Part Description" value={partDescription} />
           <Field label="Lot Number" value={inspection.lot_number} />
           <Field label="Work Order" value={inspection.work_order} />
-          <Field label="Receipt Date" value={inspection.receipt_date} />
+          <Field label="Receipt Date" value={displayDate(inspection.receipt_date)} />
+          <Field label="Created By" value={inspection.created_by} />
+          <Field label="Created At" value={displayDate(inspection.created_at, true)} />
           <Field label="Quantity Received" value={inspection.quantity_received} />
           <Field
             label="Receiving Inspection Procedure"
@@ -624,6 +634,7 @@ export default function SupplierReceivingInspectionDetailPage() {
       <section style={sectionStyle}>
         <h2 style={{ marginTop: 0 }}>Traceability Updates</h2>
 
+        <div style={formGridStyle}>
         <FieldInput label="Part Revision">
           <input
             value={partRevision}
@@ -662,11 +673,18 @@ export default function SupplierReceivingInspectionDetailPage() {
             disabled={isReadOnly}
           />
         </FieldInput>
+        </div>
       </section>
 
       <section style={sectionStyle}>
         <h2 style={{ marginTop: 0 }}>Inspection Results</h2>
 
+        <div style={gridStyle}>
+          <Field label="Inspection Recorded By (last update)" value={inspection.inspection_recorded_by || "Not recorded"} />
+          <Field label="Inspection Recorded At (last update)" value={displayDate(inspection.inspection_recorded_at, true) || "Not recorded"} />
+        </div>
+        <p style={{color:"#4b5563"}}>Recording identity is captured automatically when inspection data changes.</p>
+        <div style={formGridStyle}>
         <FieldInput label="Inspection Date">
           <input
             type="date"
@@ -740,6 +758,8 @@ export default function SupplierReceivingInspectionDetailPage() {
           />
         </FieldInput>
 
+        </div>
+        <div style={{display:"flex", flexWrap:"wrap", gap:"16px", marginBottom:"16px"}}>
         <label>
           <input
             type="checkbox"
@@ -749,7 +769,6 @@ export default function SupplierReceivingInspectionDetailPage() {
           />{" "}
           COA Verified
         </label>
-        <br />
 
         <label>
           <input
@@ -772,7 +791,9 @@ export default function SupplierReceivingInspectionDetailPage() {
           NCMR Required
         </label>
 
-        <FieldInput label="Inspector">
+        </div>
+        <div style={formGridStyle}>
+        <FieldInput label="Physical Inspector">
           <input
             value={inspector}
             onChange={(e) => setInspector(e.target.value)}
@@ -790,6 +811,7 @@ export default function SupplierReceivingInspectionDetailPage() {
             disabled={isReadOnly}
           />
         </FieldInput>
+        </div>
 
       </section>
 
@@ -1021,18 +1043,22 @@ const fieldValueStyle: React.CSSProperties = {
   overflowWrap: "anywhere",
 };
 
+const formGridStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", gap: "12px" };
+
 const inputStyle: React.CSSProperties = {
+  boxSizing: "border-box",
   padding: "10px",
   width: "100%",
-  maxWidth: "700px",
+  
   borderRadius: "8px",
   border: "1px solid #d1d5db",
 };
 
 const textareaStyle: React.CSSProperties = {
+  boxSizing: "border-box",
   padding: "10px",
   width: "100%",
-  maxWidth: "900px",
+  
   borderRadius: "8px",
   border: "1px solid #d1d5db",
 };
