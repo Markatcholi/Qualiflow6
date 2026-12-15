@@ -446,7 +446,7 @@ export default function SupplierReceivingInspectionDetailPage() {
             ${printField("Defect Description", defectDescription, TruePlaceholder)}
             ${printField("COA Verified", coaVerified ? "Yes" : "No")}
             ${printField("Documents Verified", documentsVerified ? "Yes" : "No")}
-            ${printField("Physical Inspector", inspector)}
+            ${printField("Inspected By", inspector)}
             ${printField("Inspection Recorded By (last update)", inspection?.inspection_recorded_by || "Not recorded")}
             ${printField("Inspection Recorded At (last update)", displayDate(inspection?.inspection_recorded_at, true) || "Not recorded")}
             ${printField("NCMR Required", automaticNcmrRequired ? "Yes" : "No")}
@@ -591,7 +591,7 @@ export default function SupplierReceivingInspectionDetailPage() {
           <h2 style={{ marginTop: 0 }}>Inspection Results</h2>
           <div style={gridStyle}>
             <Field label="Inspection Date" value={displayDate(inspection.inspection_date)} />
-            <Field label="Physical Inspector" value={inspection.inspector} />
+            <Field label="Inspected By" value={inspection.inspector} />
             <Field label="Inspection Recorded By (last update)" value={inspection.inspection_recorded_by || "Not recorded"} />
             <Field label="Inspection Recorded At (last update)" value={displayDate(inspection.inspection_recorded_at, true) || "Not recorded"} />
             <Field label="Inspection Result" value={displayStatus(inspection.inspection_result)} />
@@ -793,7 +793,7 @@ export default function SupplierReceivingInspectionDetailPage() {
 
         </div>
         <div style={formGridStyle}>
-        <FieldInput label="Physical Inspector">
+        <FieldInput label="Inspected By">
           <input
             value={inspector}
             onChange={(e) => setInspector(e.target.value)}
