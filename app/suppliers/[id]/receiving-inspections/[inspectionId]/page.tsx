@@ -409,21 +409,29 @@ export default function SupplierReceivingInspectionDetailPage() {
         </head>
         <body>
           <div class="header">
-            <div class="eyebrow">QUALIFLOW CONTROLLED QUALITY RECORD</div>
+            <div class="eyebrow">QUALISPHERE CONTROLLED QUALITY RECORD</div>
             <h1>Receiving Inspection Audit Record</h1>
             <div>Generated: ${escapeHtml(new Date().toLocaleString())}</div>
           </div>
 
-          <h2>Receipt Summary</h2>
+          <h2>Quantity Overview</h2>
+          <div class="grid">
+            ${printField("Received", inspection?.quantity_received)}
+            ${printField("Inspected", quantityInspected)}
+            ${printField("Accepted", quantityAccepted)}
+            ${printField("Rejected", quantityRejected)}
+          </div>
+          <h2>Material &amp; Receipt Information</h2>
           <div class="grid">
             ${printField("Supplier", supplier?.supplier_name)}
             ${printField("Supplier Number", supplier?.supplier_number)}
+            ${printField("Supplier Risk", displayStatus(supplier?.supplier_risk_level))}
             ${printField("Part Number", inspection?.part_number)}
             ${printField("Part Revision", partRevision)}
             ${printField("Part Description", partDescription, TruePlaceholder)}
             ${printField("Lot Number", inspection?.lot_number)}
             ${printField("Work Order", inspection?.work_order)}
-            ${printField("Receipt Date", inspection?.receipt_date)}
+            ${printField("Receipt Date", displayDate(inspection?.receipt_date))}
             ${printField("Quantity Received", inspection?.quantity_received)}
             ${printField("Receiving Inspection Procedure", receivingInspectionProcedure)}
             ${printField("Procedure Revision", receivingInspectionProcedureRevision)}
@@ -431,7 +439,7 @@ export default function SupplierReceivingInspectionDetailPage() {
 
           <h2>Inspection Results</h2>
           <div class="grid">
-            ${printField("Inspection Date", inspectionDate)}
+            ${printField("Inspection Date", displayDate(inspectionDate))}
             ${printField("Quantity Inspected", quantityInspected)}
             ${printField("Quantity Accepted", quantityAccepted)}
             ${printField("Quantity Rejected", quantityRejected)}
@@ -445,21 +453,25 @@ export default function SupplierReceivingInspectionDetailPage() {
             ${printField("Notes", notes, TruePlaceholder)}
           </div>
 
-          <h2>Linked Quality Records</h2>
+          <h2>Nonconformance &amp; Disposition</h2>
           <div class="grid">
             ${printField("Linked NCMR", inspection?.linked_ncmr_id ? "Yes" : "No")}
             ${printField("Linked NCMR ID", inspection?.linked_ncmr_id)}
           </div>
 
+          <h2>Supporting Documentation</h2>
+          <div class="grid">
+            ${evidenceKinds.map(kind => printField(kind === "receipt" ? "Receiving documents" : "Completed QA inspection record", evidenceError ? "Attachment list may be incomplete: " + evidenceError : evidence.filter(file => file.kind === kind).map(file => file.name.slice(file.name.indexOf("_") + 1)).join("\n") || "No files attached.", true)).join("")}
+          </div>
           <h2>Approval / Lock Evidence</h2>
           <div class="approval">
             <div class="grid">
               ${printField("Approval Status", inspection?.approval_status || "draft")}
               ${printField("Record Locked", inspection?.is_locked ? "Yes" : "No")}
               ${printField("Approved By", inspection?.approved_by)}
-              ${printField("Approved At", inspection?.approved_at)}
+              ${printField("Approved At", displayDate(inspection?.approved_at, true))}
               ${printField("Locked By", inspection?.locked_by)}
-              ${printField("Locked At", inspection?.locked_at)}
+              ${printField("Locked At", displayDate(inspection?.locked_at, true))}
               ${printField("Signature Meaning", inspection?.approval_signature_meaning, TruePlaceholder)}
               ${printField("Approval Notes", inspection?.approval_notes, TruePlaceholder)}
             </div>
@@ -545,14 +557,50 @@ export default function SupplierReceivingInspectionDetailPage() {
 
       {isLocked ? (
         <div style={lockedBannerStyle}>
-          🔒 This receiving inspection is approved and locked. Editing is disabled.
-          <div style={{ fontWeight: 400, marginTop: "4px" }}>
-            Approved By: {inspection.approved_by || "N/A"} | Approved At:{" "}
-            {inspection.approved_at || "N/A"}
-          </div>
+          🔒 {inspection.approval_status === "approved" ? "Approved and locked" : "Record locked"}. Editing is disabled.
         </div>
       ) : null}
 
+      {isLocked ? <>
+        <section style={sectionStyle}>
+          <h2 style={{ marginTop: 0 }}>Quantity Overview</h2>
+          <div style={gridStyle}>
+            <Field label="Received" value={inspection.quantity_received} />
+            <Field label="Inspected" value={inspection.quantity_inspected} />
+            <Field label="Accepted" value={inspection.quantity_accepted} />
+            <Field label="Rejected" value={inspection.quantity_rejected} />
+          </div>
+        </section>
+        <section style={sectionStyle}>
+          <h2 style={{ marginTop: 0 }}>Material &amp; Receipt Information</h2>
+          <div style={gridStyle}>
+            <Field label="Supplier" value={supplier?.supplier_name} />
+            <Field label="Supplier Number" value={supplier?.supplier_number} />
+            <Field label="Supplier Risk" value={displayStatus(supplier?.supplier_risk_level)} />
+            <Field label="Part Number" value={inspection.part_number} />
+            <Field label="Part Revision" value={inspection.part_revision} />
+            <Field label="Part Description" value={inspection.part_description} />
+            <Field label="Lot Number" value={inspection.lot_number} />
+            <Field label="Work Order" value={inspection.work_order} />
+            <Field label="Receipt Date" value={displayDate(inspection.receipt_date)} />
+          </div>
+        </section>
+        <section style={sectionStyle}>
+          <h2 style={{ marginTop: 0 }}>Inspection Results</h2>
+          <div style={gridStyle}>
+            <Field label="Inspection Date" value={displayDate(inspection.inspection_date)} />
+            <Field label="Inspector" value={inspection.inspector} />
+            <Field label="Inspection Result" value={displayStatus(inspection.inspection_result)} />
+            <Field label="Receiving Inspection Procedure" value={inspection.receiving_inspection_procedure} />
+            <Field label="Procedure Revision" value={inspection.receiving_inspection_procedure_revision} />
+            <Field label="COA Verified" value={inspection.coa_verified ? "Yes" : "No"} />
+            <Field label="Documents Verified" value={inspection.documents_verified ? "Yes" : "No"} />
+            <Field label="Defect Category" value={inspection.defect_category} />
+            <Field label="Defect Description" value={inspection.defect_description} />
+            <Field label="Notes" value={inspection.notes} />
+          </div>
+        </section>
+      </> : <>
       <section style={sectionStyle}>
         <h2 style={{ marginTop: 0 }}>Receipt Summary</h2>
 
@@ -574,16 +622,7 @@ export default function SupplierReceivingInspectionDetailPage() {
             label="Procedure Revision"
             value={receivingInspectionProcedureRevision}
           />
-          <Field label="Linked NCMR" value={inspection.linked_ncmr_id ? "Yes" : "No"} />
         </div>
-
-        {inspection.linked_ncmr_id ? (
-          <p>
-            <Link href={`/ncmrs/${inspection.linked_ncmr_id}`}>
-              Open Linked NCMR
-            </Link>
-          </p>
-        ) : null}
       </section>
 
       <section style={sectionStyle}>
@@ -627,37 +666,6 @@ export default function SupplierReceivingInspectionDetailPage() {
             disabled={isReadOnly}
           />
         </FieldInput>
-      </section>
-
-      <section style={sectionStyle}>
-        <h2 style={{ marginTop: 0 }}>Inspection Attachments</h2>
-        {evidenceKinds.map(kind => {
-          const title = kind === "receipt" ? "Receiving documents" : "Completed QA inspection record";
-          const canUpload = !isLocked && !isSubmitted && (kind === "receipt" ? permissions.create : permissions.inspect);
-          const files = evidence.filter(file => file.kind === kind);
-          return (
-            <div key={kind}>
-              <h3>{title}</h3>
-              {files.length ? <ul>{files.map(file => (
-                <li key={file.name}>
-                  <button type="button" onClick={() => void openEvidence(file)}>
-                    {file.name.slice(file.name.indexOf("_") + 1)}
-                  </button>
-                </li>
-              ))}</ul> : <p>No files attached.</p>}
-              {canUpload && <label>
-                Attach {title.toLowerCase()} (optional){" "}
-                <input type="file" disabled={uploading} onChange={event => {
-                  const file = event.currentTarget.files?.[0];
-                  event.currentTarget.value = "";
-                  if (file) void uploadEvidence(kind, file);
-                }} />
-              </label>}
-            </div>
-          );
-        })}
-        {uploading && <p role="status">Uploading attachment…</p>}
-        {evidenceError && <p role="alert">{evidenceError}</p>}
       </section>
 
       <section style={sectionStyle}>
@@ -787,6 +795,50 @@ export default function SupplierReceivingInspectionDetailPage() {
           />
         </FieldInput>
 
+      </section>
+
+      </>}
+      <section style={sectionStyle}>
+        <h2 style={{ marginTop: 0 }}>Nonconformance &amp; Disposition</h2>
+        <div style={gridStyle}>
+          <Field label="Inspection Result" value={displayStatus(isLocked ? inspection.inspection_result : inspectionResult)} />
+          <Field label="NCMR Required" value={(isLocked ? inspection.automatic_ncmr_required : automaticNcmrRequired) ? "Yes" : "No"} />
+          <Field label="Linked NCMR" value={inspection.linked_ncmr_id ? "Yes" : "No"} />
+        </div>
+        {inspection.linked_ncmr_id && <p><Link href={`/ncmrs/${inspection.linked_ncmr_id}`}>Open Linked NCMR</Link></p>}
+      </section>
+      <section style={sectionStyle}>
+        <h2 style={{ marginTop: 0 }}>Supporting Documentation</h2>
+        {evidenceKinds.map(kind => {
+          const title = kind === "receipt" ? "Receiving documents" : "Completed QA inspection record";
+          const canUpload = !isLocked && !isSubmitted && (kind === "receipt" ? permissions.create : permissions.inspect);
+          const files = evidence.filter(file => file.kind === kind);
+          return (
+            <div key={kind}>
+              <h3>{title}</h3>
+              {files.length ? <ul>{files.map(file => (
+                <li key={file.name}>
+                  <button type="button" style={attachmentButtonStyle} onClick={() => void openEvidence(file)}>
+                    {file.name.slice(file.name.indexOf("_") + 1)}
+                  </button>
+                </li>
+              ))}</ul> : <p>No files attached.</p>}
+              {canUpload && <label>
+                Attach {title.toLowerCase()} (optional){" "}
+                <input type="file" disabled={uploading} onChange={event => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void uploadEvidence(kind, file);
+                }} />
+              </label>}
+            </div>
+          );
+        })}
+        {uploading && <p role="status">Uploading attachment…</p>}
+        {evidenceError && <p role="alert">{evidenceError}</p>}
+      </section>
+
+      {!isLocked && <section style={sectionStyle}>
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
           {permissions.inspect && <>
           <button onClick={saveInspection} disabled={isReadOnly} style={buttonDisabledStyle(isReadOnly)}>
@@ -816,18 +868,18 @@ export default function SupplierReceivingInspectionDetailPage() {
             Print Audit Record
           </button>
         </div>
-      </section>
+      </section>}
 
       <section style={sectionStyle}>
         <h2 style={{ marginTop: 0 }}>Approval / Electronic Signature</h2>
 
         <div style={gridStyle}>
-          <Field label="Approval Status" value={inspection.approval_status || "pending_approval"} />
+          <Field label="Approval Status" value={displayStatus(inspection.approval_status || "pending_approval")} />
           <Field label="Record Locked" value={inspection.is_locked ? "Yes" : "No"} />
           <Field label="Approved By" value={inspection.approved_by} />
-          <Field label="Approved At" value={inspection.approved_at} />
+          <Field label="Approved At" value={displayDate(inspection.approved_at, true)} />
           <Field label="Locked By" value={inspection.locked_by} />
-          <Field label="Locked At" value={inspection.locked_at} />
+          <Field label="Locked At" value={displayDate(inspection.locked_at, true)} />
           <Field label="Signature Meaning" value={inspection.approval_signature_meaning} />
           <Field label="Approval Notes" value={inspection.approval_notes} />
         </div>
@@ -836,11 +888,27 @@ export default function SupplierReceivingInspectionDetailPage() {
   );
 }
 
+function displayStatus(value: unknown) {
+  return typeof value === "string" ? value.replace(/_/g, " ").replace(/^./, c => c.toUpperCase()) : value;
+}
+
+function displayDate(value: unknown, timestamp = false) {
+  if (typeof value !== "string" || !value) return value;
+  const date = new Date(timestamp ? value : value + "T00:00:00Z");
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC", ...(timestamp ? { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short" } : {}) }).format(date);
+}
+
+const attachmentButtonStyle: React.CSSProperties = {
+  background: "transparent", border: 0, padding: "6px 0", color: "#075985",
+  textDecoration: "underline", cursor: "pointer", textAlign: "left", overflowWrap: "anywhere", maxWidth: "100%"
+};
+
 function Field({ label, value }: { label: string; value: any }) {
   return (
     <div style={fieldCardStyle}>
       <div style={fieldLabelStyle}>{label}</div>
-      <div style={fieldValueStyle}>{value || "N/A"}</div>
+      <div style={fieldValueStyle}>{value === null || value === undefined || value === "" ? "N/A" : value}</div>
     </div>
   );
 }
@@ -932,7 +1000,7 @@ const sectionStyle: React.CSSProperties = {
 
 const gridStyle: React.CSSProperties = {
   display: "grid",
-  gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 210px), 1fr))",
   gap: "12px",
 };
 
@@ -954,6 +1022,7 @@ const fieldValueStyle: React.CSSProperties = {
   color: "#111827",
   fontSize: "14px",
   whiteSpace: "pre-wrap",
+  overflowWrap: "anywhere",
 };
 
 const inputStyle: React.CSSProperties = {
