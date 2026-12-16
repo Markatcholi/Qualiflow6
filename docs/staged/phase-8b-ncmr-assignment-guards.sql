@@ -53,6 +53,15 @@ begin
    end if;
  end if;
  if tg_op='UPDATE' then
+   if new.implementation_verification_status is distinct from old.implementation_verification_status
+      and lower(coalesce(new.implementation_verification_status,''))='verified' then
+     if not public.qualisphere_can_govern_ncmr_tasks(n.id) or lower(coalesce(old.status,''))<>'completed' then
+       raise exception 'Task verification requires authorized governance and a completed task.';
+     end if;
+   end if;
+   if new.status is distinct from old.status and lower(new.status)='returned' and lower(new.task_type) in ('correction_task','corrective_action_task','rework_task') and public.qualisphere_can_govern_ncmr_tasks(n.id) then
+     return new;
+   end if;
    if new.status is distinct from old.status and lower(new.status) in ('completed','approved','rejected','returned') then
      if actor is distinct from lower(trim(old.assigned_to_email)) or not (public.qualisphere_ncmr_assignee_eligible(n.tenant_id,actor,p)
        or (p in ('ncmr.task.technical','ncmr.task.operational') and lower(trim(n.owner))=actor and public.qualisphere_ncmr_assignee_eligible(n.tenant_id,actor,'ncmr.own'))) then
