@@ -123,7 +123,7 @@ export default function MasterDataPage() {
   const [newUserJobTitle, setNewUserJobTitle] = useState("");
   const [newUserDepartment, setNewUserDepartment] = useState("");
   const [newUserStatus, setNewUserStatus] = useState("active");
-  const [functionalCatalog,setFunctionalCatalog]=useState<{code:string;label:string}[]>([]);
+  const [functionalCatalog,setFunctionalCatalog]=useState<{code:string;label:string;module_code:string}[]>([]);
   const [editingFunctionalRole,setEditingFunctionalRole]=useState("");
   const [internalPermissions,setInternalPermissions]=useState<string[]>([]);
   const [newAccessRoleLabel, setNewAccessRoleLabel] = useState("");
@@ -864,7 +864,7 @@ export default function MasterDataPage() {
     setSavingAccessRole(true);
     setEditingFunctionalRole("");
     const [catalog,result]=await Promise.all([
-      supabase.from("functional_permissions").select("code,label").order("code"),
+      supabase.from("functional_permissions").select("code,label,module_code").order("code"),
       supabase.rpc("qualisphere_internal_permission_editor",{p_tenant_id:tenantId,p_role_code:code})
     ]);
     setSavingAccessRole(false);
@@ -1293,8 +1293,13 @@ export default function MasterDataPage() {
                         </div>
                         {editingFunctionalRole === role.code && <fieldset style={{ marginTop: 12, padding: 12, border: "1px solid #d1d5db", borderRadius: 6 }}>
                           <legend>Functional permissions</legend>
-                          <p style={{ color: "#4b5563", margin: "0 0 8px" }}>Select any available functions. Currently, Receiving Inspection permissions are available; other modules will be added later.</p>
-                          {functionalCatalog.map(p => <label key={p.code} style={{ display: "block", marginBottom: 8 }}><input type="checkbox" disabled={savingAccessRole} checked={internalPermissions.includes(p.code)} onChange={e => setInternalPermissions(old => e.target.checked ? [...old, p.code] : old.filter(code => code !== p.code))}/> {p.label}</label>)}
+                          <p style={{ color: "#4b5563", margin: "0 0 8px" }}>Select the functions this role is authorized to perform.</p>
+                          {Array.from(new Set(functionalCatalog.map(p => p.module_code))).sort().map(moduleCode => (
+                            <details key={moduleCode} open style={{border:"1px solid #e5e7eb",borderRadius:6,padding:8,marginBottom:8}}>
+                              <summary style={{cursor:"pointer",fontWeight:600,marginBottom:8}}>{moduleCode === "suppliers" ? "Receiving Inspection" : moduleCode === "ncmr" ? "NCMR" : moduleCode.replace(/_/g," ")}</summary>
+                              {functionalCatalog.filter(p => p.module_code === moduleCode).map(p => <label key={p.code} style={{ display: "block", marginBottom: 8 }}><input type="checkbox" disabled={savingAccessRole} checked={internalPermissions.includes(p.code)} onChange={e => setInternalPermissions(old => e.target.checked ? [...old, p.code] : old.filter(code => code !== p.code))}/> {p.label}</label>)}
+                            </details>
+                          ))}
                           <div style={{ display: "flex", gap: 8 }}>
                             <button disabled={savingAccessRole} onClick={() => void saveFunctionalEditor()}>Save permissions</button>
                             <button disabled={savingAccessRole} onClick={() => setEditingFunctionalRole("")}>Cancel</button>
