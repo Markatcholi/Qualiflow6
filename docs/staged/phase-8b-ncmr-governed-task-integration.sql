@@ -77,7 +77,8 @@ begin
         due_date,
         comments,
         required,
-        assignment_attachments
+        assignment_attachments,
+        task_classification
     )
     values (
         'ncmr',
@@ -96,7 +97,8 @@ begin
             when p_task ? 'assignment_attachments'
                 then p_task -> 'assignment_attachments'
             else null
-        end
+        end,
+        case when v_permission in ('ncmr.task.technical','ncmr.task.operational') then split_part(v_permission,'.',3) else null end
     )
     returning * into v_task;
 
