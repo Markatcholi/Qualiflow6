@@ -2,6 +2,11 @@
 create or replace function public.qualisphere_guard_ncmr_owner_assignment()
 returns trigger language plpgsql security definer set search_path to '' as $$
 begin
+ if tg_op='INSERT' then
+   if not ('ncmr.create'=any(public.qualisphere_ncmr_permissions(new.tenant_id))) then
+     raise exception 'NCMR initiation permission required.';
+   end if;
+ end if;
  if tg_op='UPDATE' then
    if new.owner is not distinct from old.owner and new.tenant_id is not distinct from old.tenant_id then return new; end if;
    if not public.qualisphere_can_govern_ncmr_tasks(old.id) then raise exception 'NCMR owner reassignment denied.'; end if;
@@ -26,6 +31,7 @@ begin
    end if;
  end if;
  if lower(new.entity_type)<>'ncmr' then return new; end if;
+ if tg_op='UPDATE' and lower(old.entity_type)<>'ncmr' then raise exception 'Cannot convert another module task into NCMR.'; end if;
  select * into n from public.ncmrs where id=new.entity_id;
  if not found or not public.qualisphere_can_access_ncmr(n.id) then raise exception 'NCMR task access denied.'; end if;
  actor := lower(trim(public.qualisphere_current_user_email()));
