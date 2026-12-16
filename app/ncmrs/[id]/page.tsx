@@ -107,6 +107,7 @@ export default function NcmrDetailPage() {
   const [submittingImplementationTask, setSubmittingImplementationTask] = useState(false);
 
   const [reworkTaskAssignee, setReworkTaskAssignee] = useState("");
+  const [reworkTaskClassification, setReworkTaskClassification] = useState("");
   const [reworkTaskDueDate, setReworkTaskDueDate] = useState("");
   const [reworkTaskInstructions, setReworkTaskInstructions] = useState("");
   const [reworkTaskAssignmentFiles, setReworkTaskAssignmentFiles] = useState<File[]>([]);
@@ -4559,6 +4560,7 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
 
   const clearReworkTaskAssignmentDraft = () => {
     setReworkTaskAssignee("");
+    setReworkTaskClassification("");
     setReworkTaskDueDate("");
     setReworkTaskInstructions("");
     setReworkTaskAssignmentFiles([]);
@@ -4572,6 +4574,7 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
     }
     setEditingReturnedReworkTaskId(task.id);
     setReworkTaskAssignee(clearAssignee ? "" : normalizeApproverEmail(task.assigned_to_email));
+    setReworkTaskClassification(task.task_classification || "");
     setReworkTaskDueDate(task.due_date || "");
     setReworkTaskInstructions(task.task_instructions || task.comments || "");
     setReworkTaskAssignmentFiles([]);
@@ -4802,6 +4805,7 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
     const normalizedAssignee = normalizeApproverEmail(reworkTaskAssignee);
     if (!normalizedAssignee) return alert("Rework task assignee email is required.");
     if (!reworkTaskInstructions.trim()) return alert("Rework task instructions are required.");
+    if (!["operational", "technical"].includes(reworkTaskClassification)) return alert("Select the Rework task classification.");
 
     const assigneeValidation = await validateApproverEmails([normalizedAssignee]);
     if (!assigneeValidation.valid) return alert(assigneeValidation.message);
@@ -4834,6 +4838,7 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
             p_assigned_to_email: normalizedAssignee,
             p_due_date: reworkTaskDueDate || null,
             p_task_instructions: reworkTaskInstructions.trim(),
+            p_task_classification: reworkTaskClassification,
             p_assignment_attachments: assignmentAttachments,
           }
         );
@@ -4848,6 +4853,7 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
             p_ncmr_id: id,
             p_task: {
               task_type: "rework_task",
+              task_classification: reworkTaskClassification,
               required_function: "Rework Owner",
               task_title: `Rework task for ${record?.ncmr_number || "NCMR"}`,
               task_instructions: reworkTaskInstructions.trim(),
@@ -5611,6 +5617,7 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
     setCorrectionTaskInstructions("");
     setShowAdditionalImplementationTaskForm(false);
     setReworkTaskAssignee("");
+    setReworkTaskClassification("");
     setReworkTaskDueDate("");
     setReworkTaskInstructions("");
     alert("Unsaved changes were reverted to the last saved record.");
@@ -7484,6 +7491,7 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
                   <div><label>Assigned To Email</label><br /><input value={reworkTaskAssignee} onChange={(e) => setReworkTaskAssignee(e.target.value)} disabled={isLocked || submittingReworkTask} style={{ padding: "8px", width: "100%" }} /></div>
                   <div><label>Due Date</label><br /><input type="date" value={reworkTaskDueDate} onChange={(e) => setReworkTaskDueDate(e.target.value)} disabled={isLocked || submittingReworkTask} style={{ padding: "8px", width: "100%" }} /></div>
                 </div>
+                <div style={{ marginTop: "10px" }}><label>Task Classification</label><br /><select value={reworkTaskClassification} onChange={e => setReworkTaskClassification(e.target.value)} disabled={isLocked || submittingReworkTask || Boolean(editingReturnedReworkTaskId && reworkTasks.find((task: any) => task.id === editingReturnedReworkTaskId)?.task_classification)} style={{padding:"8px",width:"100%",maxWidth:"320px"}}><option value="">Select classification</option><option value="operational">Operational</option><option value="technical">Technical</option></select></div>
                 <div style={{ marginTop: "10px" }}><label>Rework Task</label><br /><textarea value={reworkTaskInstructions} onChange={(e) => setReworkTaskInstructions(e.target.value)} disabled={isLocked || submittingReworkTask} rows={4} placeholder="Describe the assigned Rework activity. The task may instruct the assignee to develop/review a detailed Rework instruction externally, execute it, inspect the material, and document final disposition." style={{ width: "100%", maxWidth: "700px" }} /></div>
                 <div style={{ marginTop: "12px", maxWidth: "700px" }}>
                   <label><strong>Rework Task Assignment Attachment (Optional)</strong></label><br />
