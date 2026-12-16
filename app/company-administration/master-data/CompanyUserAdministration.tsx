@@ -363,7 +363,12 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
         <input value={newRoleCategory} onChange={e=>setNewRoleCategory(e.target.value)} placeholder="Module / category" style={inputStyle}/>
         <input value={newRoleDescription} onChange={(e) => setNewRoleDescription(e.target.value)} placeholder="Description (optional)" style={{ ...inputStyle, minWidth: 320 }} />
         <fieldset style={{marginBottom:12}}><legend>Functional permissions (Receiving Inspection pilot)</legend>
-          {permissions.map(p=><label key={p.code} style={{display:"block",marginBottom:6}}><input type="checkbox" checked={selectedPermissions.includes(p.code)} onChange={e=>setSelectedPermissions(old=>e.target.checked?[...old,p.code]:old.filter(code=>code!==p.code))} /> {p.label}</label>)}
+                          {Array.from(new Set(permissions.map(p => p.module_code))).sort().map(moduleCode => (
+                            <details key={moduleCode} open style={{border:"1px solid #e5e7eb",borderRadius:6,padding:8,marginBottom:8}}>
+                              <summary style={{cursor:"pointer",fontWeight:600,marginBottom:8}}>{moduleCode === "suppliers" ? "Receiving Inspection" : moduleCode === "ncmr" ? "NCMR" : moduleCode.replace(/_/g," ")}</summary>
+                              {permissions.filter(p => p.module_code === moduleCode).map(p=><label key={p.code} style={{display:"block",marginBottom:6}}><input type="checkbox" checked={selectedPermissions.includes(p.code)} onChange={e=>setSelectedPermissions(old=>e.target.checked?[...old,p.code]:old.filter(code=>code!==p.code))} /> {p.label}</label>)}
+                            </details>
+                          ))}
           {!permissions.length && <p>No functional permissions available for enabled modules.</p>}
         </fieldset>
         <button onClick={saveRole} disabled={savingRole || !permissionReady}>{savingRole ? "Adding..." : "Add Module Access Role"}</button>
