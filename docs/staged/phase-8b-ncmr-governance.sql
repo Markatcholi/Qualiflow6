@@ -11,7 +11,7 @@ as $$
      and (
        ('ncmr.own'=any(p.codes) and lower(trim(coalesce(n.owner,'')))=lower(trim(auth.jwt()->>'email')))
        or 'ncmr.coordinate'=any(p.codes)
-       or public.qualisphere_has_qms_authority(n.tenant_id,'qms_admin')
+       or public.qualisphere_has_qms_authority(n.tenant_id,'qms_administrator')
      )
    from public.ncmrs n
    cross join lateral (select public.qualisphere_ncmr_permissions(n.tenant_id) as codes) p
