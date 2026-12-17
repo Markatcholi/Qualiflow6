@@ -281,6 +281,11 @@ export default function NcmrCollaborationPage() {
     if (!window.confirm(`Submit this collaboration package to ${draftCollaborators.length} collaborator(s)? Tasks and notifications will be created only after you confirm.`)) return;
     setSubmittingCollaboration(true);
     try {
+      const { error: eligibilityError } = await supabase.rpc("qualisphere_validate_ncmr_collaborators", {
+        p_ncmr_id: id,
+        p_emails: draftCollaborators,
+      });
+      if (eligibilityError) throw new Error(eligibilityError.message);
       if (dueDate !== (thread.due_date || "")) { const update = await supabase.from("collaboration_threads").update({ due_date: dueDate || null }).eq("id",thread.id); if (update.error) throw new Error(update.error.message); setThread({...thread,due_date:dueDate || null}); }
       const attachments = await uploadFilesForCollaboration(thread.id, initialFiles);
       const ci = await supabase.from("collaboration_comments").insert({ thread_id:thread.id, comment_text:initialInstructions.trim() || "Initial collaboration supporting attachment.", created_by:userEmail || "unknown", tagged_users:draftCollaborators, attachments });
