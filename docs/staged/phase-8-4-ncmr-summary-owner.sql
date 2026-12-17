@@ -104,7 +104,7 @@ $$;
 revoke all on function public.qualisphere_guard_ncmr_owner_change() from public,anon,authenticated;
 
 -- One transaction for the existing summary owner change, cancellation and replacement task.
-create or replace function public.qualisphere_change_ncmr_owner(p_ncmr_id uuid,p_previous_owner text,p_new_owner text)
+create or replace function public.qualisphere_change_ncmr_owner(p_ncmr_id uuid,p_previous_owner text,p_new_owner text,p_issue_description text)
 returns public.approval_tasks language plpgsql security definer set search_path = '' as $$
 declare
  v_record public.ncmrs%rowtype;
@@ -121,6 +121,7 @@ begin
  if lower(trim(coalesce(v_record.owner,''))) is distinct from lower(trim(coalesce(p_previous_owner,''))) then
    raise exception 'The NCMR owner changed. Refresh and try again.';
  end if;
+ if nullif(trim(coalesce(p_issue_description,'')),'') is null then raise exception 'Issue description is required.'; end if;
  if v_new_owner='' or v_new_owner=lower(trim(coalesce(v_record.owner,''))) then
    raise exception 'Enter a different NCMR owner email.';
  end if;
@@ -135,12 +136,12 @@ begin
    'task_title','NCMR owner assignment: '||coalesce(v_record.ncmr_number,'NCMR'),
    'task_instructions','Coordinate the NCMR workflow and ensure required activities are completed on time.',
    'assigned_to_email',v_new_owner,'comments','NCMR ownership assignment.','required',true));
- update public.ncmrs set owner=v_new_owner where id=p_ncmr_id;
+ update public.ncmrs set owner=v_new_owner,issue_description=p_issue_description where id=p_ncmr_id;
  return v_task;
 end;
 $$;
-revoke all on function public.qualisphere_change_ncmr_owner(uuid,text,text) from public,anon;
-grant execute on function public.qualisphere_change_ncmr_owner(uuid,text,text) to authenticated;
+revoke all on function public.qualisphere_change_ncmr_owner(uuid,text,text,text) from public,anon;
+grant execute on function public.qualisphere_change_ncmr_owner(uuid,text,text,text) to authenticated;
 create trigger trg_03_ncmr_owner_change_permission before update of owner on public.ncmrs
 for each row execute function public.qualisphere_guard_ncmr_owner_change();
 
