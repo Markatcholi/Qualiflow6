@@ -1,3 +1,4 @@
+-- SUPERSEDED: do not execute. See supabase/migrations/20261217025328_ncmr_initiation_internal_pilot.sql for the deployed Internal-only guard and Receiving Inspection compatibility.
 -- Staged for review; not automatically deployed.
 begin;
 -- Staged NCMR permission resolver. Not an active migration.
