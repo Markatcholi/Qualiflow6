@@ -5,6 +5,7 @@ import MasterDataSection from "../../../components/MasterDataSection";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { supabase } from "../../../lib/supabaseClient";
+import { permissionEditorModule, visibleRolePermissions } from "../../../lib/permissionEditorScope";
 import TrainingConfigurationManager from "../../../components/TrainingConfigurationManager";
 import TrainingMatrixMasterData from "../../../components/TrainingMatrixMasterData";
 import EmployeeProfileForm from "../../../components/EmployeeProfileForm";
@@ -923,6 +924,8 @@ export default function MasterDataPage() {
   const roleLabel = (roleCode: string) =>
     securityRoles.find((role) => role.code === roleCode)?.label || roleCode;
 
+  const editingRole = securityRoles.find(role => role.code === editingFunctionalRole);
+  const visibleFunctionalCatalog = visibleRolePermissions(functionalCatalog, editingRole ? permissionEditorModule(editingRole.category || "", editingRole.code) : null, internalPermissions);
   const filteredEmployees = userDirectory.filter(u => (!employeeDepartment || u.department === employeeDepartment) && (!employeeStatus || u.account_status === employeeStatus) && [u.full_name,u.user_email,u.job_title,u.department,u.manager_email,...assignmentsForUser(u.user_email).map(a => roleLabel(a.role_code))].join(" ").toLowerCase().includes(employeeSearch.trim().toLowerCase()));
   useEffect(() => {setEmployeePage(p => Math.min(p, Math.max(0, Math.ceil(filteredEmployees.length / 25) - 1)));}, [filteredEmployees.length]);
 
@@ -1294,12 +1297,13 @@ export default function MasterDataPage() {
                         {editingFunctionalRole === role.code && <fieldset style={{ marginTop: 12, padding: 12, border: "1px solid #d1d5db", borderRadius: 6 }}>
                           <legend>Functional permissions</legend>
                           <p style={{ color: "#4b5563", margin: "0 0 8px" }}>Select the functions this role is authorized to perform.</p>
-                          {Array.from(new Set(functionalCatalog.map(p => p.module_code))).sort().map(moduleCode => (
+                          {Array.from(new Set(visibleFunctionalCatalog.map(p => p.module_code))).sort().map(moduleCode => (
                             <details key={moduleCode} open style={{border:"1px solid #e5e7eb",borderRadius:6,padding:8,marginBottom:8}}>
                               <summary style={{cursor:"pointer",fontWeight:600,marginBottom:8}}>{moduleCode === "suppliers" ? "Receiving Inspection" : moduleCode === "ncmr" ? "NCMR" : moduleCode.replace(/_/g," ")}</summary>
-                              {functionalCatalog.filter(p => p.module_code === moduleCode).map(p => <label key={p.code} style={{ display: "block", marginBottom: 8 }}><input type="checkbox" disabled={savingAccessRole} checked={internalPermissions.includes(p.code)} onChange={e => setInternalPermissions(old => e.target.checked ? [...old, p.code] : old.filter(code => code !== p.code))}/> {p.label}</label>)}
+                              {visibleFunctionalCatalog.filter(p => p.module_code === moduleCode).map(p => <label key={p.code} style={{ display: "block", marginBottom: 8 }}><input type="checkbox" disabled={savingAccessRole} checked={internalPermissions.includes(p.code)} onChange={e => setInternalPermissions(old => e.target.checked ? [...old, p.code] : old.filter(code => code !== p.code))}/> {p.label}</label>)}
                             </details>
                           ))}
+                          {!visibleFunctionalCatalog.length && <p>No functional permissions available for this role’s module.</p>}
                           <div style={{ display: "flex", gap: 8 }}>
                             <button disabled={savingAccessRole} onClick={() => void saveFunctionalEditor()}>Save permissions</button>
                             <button disabled={savingAccessRole} onClick={() => setEditingFunctionalRole("")}>Cancel</button>
