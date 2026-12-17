@@ -121,6 +121,8 @@ export default function NcmrPage() {
   const [initiationAttachmentFiles, setInitiationAttachmentFiles] = useState<File[]>([]);
   const [uploadingAttachments, setUploadingAttachments] = useState(false);
   const [showCreateForm, setShowCreateForm] = useState(true);
+  const [intakeAccess, setIntakeAccess] = useState<"loading" | "allowed" | "denied" | "error">("loading");
+  const [intakeTenantId, setIntakeTenantId] = useState("");
   const [draftSaveStatus, setDraftSaveStatus] = useState<"idle" | "saving" | "saved">("idle");
   const [draftRestored, setDraftRestored] = useState(false);
   const dateDetectedPickerRef = useRef<HTMLInputElement | null>(null);
@@ -691,6 +693,7 @@ export default function NcmrPage() {
   };
 
   const addNcmr = async () => {
+    if (intakeAccess !== "allowed" || !intakeTenantId) return;
     if (!issueDescription.trim()) {
       alert("Issue Description is required.");
       return;
@@ -790,6 +793,7 @@ export default function NcmrPage() {
     const { data, error } = await supabase
       .from("ncmrs")
       .insert({
+        tenant_id: intakeTenantId,
         issue_description: issueDescription.trim(),
         product_part_number: primaryAffectedItem?.product_part_number || null,
         lot_number: primaryAffectedItem?.lot_number || null,
@@ -968,6 +972,52 @@ export default function NcmrPage() {
     getActiveNcmrWorkflowVersion()
       .then((version) => setActiveNcmrModuleVersion(version?.version_code || "NCMR-1.0"))
       .catch(() => setActiveNcmrModuleVersion("NCMR-1.0"));
+  }, []);
+
+  // Read the same permission mapping enforced by the Internal initiation guard.
+  // Customer accounts retain their existing intake access until their pilot is enabled.
+  useEffect(() => {
+    let cancelled = false;
+    const loadIntakeAccess = async () => {
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      const email = userData.user?.email?.trim().toLowerCase();
+      if (userError || !email) throw new Error("Unable to resolve your account.");
+
+      const selectedTenantId = window.localStorage.getItem("qualisphere_active_tenant_id") || "";
+      const { data: memberships, error } = await supabase
+        .from("tenant_memberships")
+        .select("tenant_id,user_email,tenants(status,is_internal)")
+        .eq("membership_status", "active")
+        .ilike("user_email", email);
+      if (error) throw error;
+      const activeMemberships = (memberships || []).filter(membership => {
+        const tenant = Array.isArray(membership.tenants) ? membership.tenants[0] : membership.tenants;
+        return membership.user_email?.trim().toLowerCase() === email && tenant?.status === "active";
+      });
+      const membership = selectedTenantId
+        ? activeMemberships.find(item => item.tenant_id === selectedTenantId)
+        : activeMemberships.length === 1 ? activeMemberships[0] : null;
+      if (!membership) throw new Error("Select an active company account.");
+      const tenant = Array.isArray(membership.tenants) ? membership.tenants[0] : membership.tenants;
+      if (!tenant) throw new Error("Unable to resolve your company account.");
+
+      let allowed = true;
+      if (tenant.is_internal === true) {
+        const { data: permissions, error: permissionError } = await supabase.rpc(
+          "qualisphere_ncmr_permissions", { p_tenant_id: membership.tenant_id }
+        );
+        if (permissionError) throw permissionError;
+        allowed = Array.isArray(permissions) && permissions.includes("ncmr.create");
+      }
+      if (!cancelled) {
+        setIntakeTenantId(membership.tenant_id);
+        setIntakeAccess(allowed ? "allowed" : "denied");
+      }
+    };
+    void loadIntakeAccess().catch(() => {
+      if (!cancelled) setIntakeAccess("error");
+    });
+    return () => { cancelled = true; };
   }, []);
 
   const intakeDraftStorageKey = "qualisphere:ncmr-initiation-draft:v2";
@@ -1268,7 +1318,7 @@ export default function NcmrPage() {
             NCMR Dashboard
           </a>
 
-          {!showCreateForm ? (
+          {intakeAccess === "allowed" && !showCreateForm ? (
             <button
               type="button"
               onClick={() => setShowCreateForm(true)}
@@ -1280,7 +1330,7 @@ export default function NcmrPage() {
         </ActionToolbar>
       </div>
 
-      <SectionCard
+      {intakeAccess === "allowed" ? <SectionCard
         title="Create NCMR Intake"
         subtitle="Capture the issue, part-specific affected material and defect classification, containment, and owner."
         defaultOpen={showCreateForm}
@@ -1967,7 +2017,11 @@ export default function NcmrPage() {
             }
           />
         )}
-      </SectionCard>
+      </SectionCard> : <p style={{ color: "#4b5563" }} role="status">
+        {intakeAccess === "loading" ? "Checking NCMR initiation access…" :
+          intakeAccess === "denied" ? "Your role does not have permission to initiate NCMRs." :
+          "Unable to verify initiation access. Select your company account and refresh."}
+      </p>}
 
       <SectionCard
         title="Existing NCMRs"
