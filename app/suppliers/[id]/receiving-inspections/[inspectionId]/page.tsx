@@ -299,7 +299,7 @@ export default function SupplierReceivingInspectionDetailPage() {
   };
 
   const createNcmrFromInspection = async () => {
-    if (!permissions.inspect) return;
+    if (!permissions.inspect || !inspection?.id || !inspection?.tenant_id) return;
     if (isLocked) {
       alert("This inspection is approved/locked and cannot be changed.");
       return;
@@ -339,6 +339,8 @@ export default function SupplierReceivingInspectionDetailPage() {
             receivingInspectionProcedure || "N/A"
           } ${receivingInspectionProcedureRevision || ""}.`,
         source_of_detection: "Supplier / Receiving Inspection",
+        linked_receiving_inspection_id: inspection.id,
+        tenant_id: inspection.tenant_id,
         department: "Receiving Inspection",
         date_detected: inspectionDate || new Date().toISOString().slice(0, 10),
         supplier_id: supplierId,
