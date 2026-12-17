@@ -652,7 +652,8 @@ export default function NcmrDetailPage() {
     const previousEmail = normalizeApproverEmail(previousOwner);
     const nextEmail = normalizeApproverEmail(nextOwner);
 
-    if (!nextEmail || previousEmail === nextEmail) return;
+    if (previousEmail === nextEmail) return;
+    if (!nextEmail) throw new Error("NCMR Owner Email is required.");
 
     if (!isValidEmailFormat(nextEmail)) {
       throw new Error("NCMR owner must be entered as a valid user email address.");
@@ -663,32 +664,12 @@ export default function NcmrDetailPage() {
       throw new Error(ownerValidation.message);
     }
 
-    const { error: cancelError } = await supabase.rpc(
-      "ncmr_cancel_pending_tasks_governed",
-      {
-        p_ncmr_id: id,
-        p_reason: `Cancelled because NCMR ownership was reassigned to ${nextEmail}.`,
-        p_task_types: ["ncmr_owner"],
-        p_exclude_task_id: null,
-      }
-    );
-
-    if (cancelError) throw new Error(cancelError.message);
-
     const { data: ownerTask, error: taskError } = await supabase.rpc(
-      "ncmr_create_governed_task",
+      "qualisphere_change_ncmr_owner",
       {
         p_ncmr_id: id,
-        p_task: {
-          task_type: "ncmr_owner",
-          required_function: "NCMR Owner",
-          task_title: `NCMR owner assignment: ${record?.ncmr_number || "NCMR"}`,
-          task_instructions:
-            "Coordinate the NCMR workflow and ensure required activities are completed on time.",
-          assigned_to_email: nextEmail,
-          comments: "NCMR ownership assignment.",
-          required: true,
-        },
+        p_previous_owner: previousEmail,
+        p_new_owner: nextEmail,
       }
     );
 
