@@ -1,0 +1,17 @@
+// Presentation only: scope the editor by role category, never authorization.
+export function permissionEditorModule(category: string, roleCode = ""): string | null {
+  if (roleCode.startsWith("ncmr_")) return "ncmr";
+  if (["receiving_inspector", "supply_chain_specialist", "supplier_coordinator"].includes(roleCode)) return "suppliers";
+  const normalized = category.trim().toLowerCase().replace(/[\s_-]+/g, " ");
+  if (["ncmr", "nonconformance", "non conformance", "nonconformance management"].includes(normalized)) return "ncmr";
+  if (["supplier", "suppliers", "supplier management", "receiving inspection", "supply chain"].includes(normalized)) return "suppliers";
+  return null;
+}
+
+export function visibleRolePermissions<T extends { code: string; module_code: string }>(
+  catalog: T[], moduleCode: string | null, selected: string[], showAll = false,
+): T[] {
+  if (showAll || !moduleCode) return catalog;
+  // Keep previously assigned permissions visible and editable, even if outside the role category.
+  return catalog.filter(p => p.module_code === moduleCode || selected.includes(p.code));
+}
