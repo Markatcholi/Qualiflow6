@@ -670,6 +670,7 @@ export default function NcmrDetailPage() {
         p_ncmr_id: id,
         p_previous_owner: previousEmail,
         p_new_owner: nextEmail,
+        p_issue_description: summaryIssueDescription,
       }
     );
 
@@ -1042,17 +1043,15 @@ export default function NcmrDetailPage() {
       return;
     }
 
-    const { error } = await supabase
-      .from("ncmrs")
-      .update({
-        issue_description: summaryIssueDescription,
-        owner: nextOwner || null,
-      })
-      .eq("id", id);
-
-    if (error) {
-      alert(error.message);
-      return;
+    if (normalizeApproverEmail(previousOwner) === normalizeApproverEmail(nextOwner)) {
+      const { error } = await supabase
+        .from("ncmrs")
+        .update({ issue_description: summaryIssueDescription })
+        .eq("id", id);
+      if (error) {
+        alert(error.message);
+        return;
+      }
     }
 
     await addAuditLog(
