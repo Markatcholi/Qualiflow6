@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../../../lib/supabaseClient";
+import { permissionEditorModule, visibleRolePermissions } from "../../../lib/permissionEditorScope";
 
 import QmsRoleAssignments, { coordinatorRoles } from "../../../components/QmsRoleAssignments";
 import EmployeeProfileForm from "../../../components/EmployeeProfileForm";
@@ -62,6 +63,9 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
   const [permissions, setPermissions] = useState<{code:string;label:string;module_code:string}[]>([]);
   const [editingRoleId, setEditingRoleId] = useState("");
   const [editingPermissions, setEditingPermissions] = useState<string[]>([]);
+  const [showAllPermissionModules, setShowAllPermissionModules] = useState(false);
+  const editingRoleModule = permissionEditorModule(roles.find(role => role.id === editingRoleId)?.category || "");
+  const visibleEditingPermissions = visibleRolePermissions(permissions, editingRoleModule, editingPermissions, showAllPermissionModules);
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
   const [permissionReady,setPermissionReady]=useState(false);
   const [newRoleCategory,setNewRoleCategory]=useState("General");
@@ -255,6 +259,7 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
     if(!permissionReady || savingRole)return;
     setSavingRole(true);
     setEditingRoleId("");
+    setShowAllPermissionModules(false);
     const {data,error}=await supabase.from("customer_role_permissions").select("permission_code").eq("tenant_id",tenantId).eq("role_id",role.id);
     setSavingRole(false);
     if(error){setMessage(error.message);return;}
@@ -362,7 +367,7 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
         <input value={newRoleName} onChange={(e) => setNewRoleName(e.target.value)} placeholder="Role name" style={inputStyle} />
         <input value={newRoleCategory} onChange={e=>setNewRoleCategory(e.target.value)} placeholder="Module / category" style={inputStyle}/>
         <input value={newRoleDescription} onChange={(e) => setNewRoleDescription(e.target.value)} placeholder="Description (optional)" style={{ ...inputStyle, minWidth: 320 }} />
-        <fieldset style={{marginBottom:12}}><legend>Functional permissions (Receiving Inspection pilot)</legend>
+        <fieldset style={{marginBottom:12}}><legend>Functional permissions</legend>
                           {Array.from(new Set(permissions.map(p => p.module_code))).sort().map(moduleCode => (
                             <details key={moduleCode} open style={{border:"1px solid #e5e7eb",borderRadius:6,padding:8,marginBottom:8}}>
                               <summary style={{cursor:"pointer",fontWeight:600,marginBottom:8}}>{moduleCode === "suppliers" ? "Receiving Inspection" : moduleCode === "ncmr" ? "NCMR" : moduleCode.replace(/_/g," ")}</summary>
@@ -378,7 +383,14 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
             {roles.filter(r=>(r.category || "General")===category).map(role=><div key={role.id} style={{marginTop:8,padding:10,border:"1px solid #e5e7eb",borderRadius:6,background:role.is_active?"white":"#f3f4f6"}}>
               <div style={{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8}}><div><strong>{role.role_name}</strong>{role.description && <div style={{color:"#6b7280"}}>{role.description}</div>}</div><div><button disabled={savingRole || !permissionReady || !permissions.length} onClick={()=>void editPermissions(role)}>Edit permissions</button>{" "}<button disabled={savingRole} onClick={()=>void toggleRole(role)}>{role.is_active?"Deactivate":"Activate"}</button></div></div>
               {editingRoleId===role.id && <fieldset style={{marginTop:12,padding:12,borderRadius:6}}><legend>Functional permissions</legend>
-                {permissions.map(p=><label key={p.code} style={{display:"block",marginBottom:8}}><input type="checkbox" disabled={savingRole} checked={editingPermissions.includes(p.code)} onChange={e=>setEditingPermissions(old=>e.target.checked?[...old,p.code]:old.filter(code=>code!==p.code))}/> {p.label}</label>)}
+                {Array.from(new Set(visibleEditingPermissions.map(p => p.module_code))).sort().map(moduleCode => (
+                  <details key={moduleCode} open style={{border:"1px solid #e5e7eb",borderRadius:6,padding:8,marginBottom:8}}>
+                    <summary style={{cursor:"pointer",fontWeight:600,marginBottom:8}}>{moduleCode === "suppliers" ? "Receiving Inspection" : moduleCode === "ncmr" ? "NCMR" : moduleCode.replace(/_/g," ")}</summary>
+                    {visibleEditingPermissions.filter(p => p.module_code === moduleCode).map(p=><label key={p.code} style={{display:"block",marginBottom:8}}><input type="checkbox" disabled={savingRole} checked={editingPermissions.includes(p.code)} onChange={e=>setEditingPermissions(old=>e.target.checked?[...old,p.code]:old.filter(code=>code!==p.code))}/> {p.label}</label>)}
+                  </details>
+                ))}
+                {!visibleEditingPermissions.length && <p>No functional permissions available for this role’s module.</p>}
+                {editingRoleModule && permissions.some(p => p.module_code !== editingRoleModule) && <p><button type="button" disabled={savingRole} onClick={()=>setShowAllPermissionModules(value=>!value)}>{showAllPermissionModules ? "Show role module only" : "Show all enabled modules"}</button></p>}
                 <button disabled={savingRole} onClick={()=>void savePermissions()}>Save permissions</button>{" "}<button disabled={savingRole} onClick={()=>setEditingRoleId("")}>Cancel</button>
               </fieldset>}
             </div>)}
