@@ -1039,6 +1039,7 @@ export default function NcmrDetailPage() {
     try {
       await syncNcmrOwnerAssignment(previousOwner, nextOwner);
     } catch (assignmentError: any) {
+      setSummaryOwner(previousOwner);
       alert(`Unable to assign the NCMR owner.\n\n${assignmentError.message}`);
       return;
     }
