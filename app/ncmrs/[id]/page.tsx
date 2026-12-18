@@ -4693,6 +4693,16 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
 
     setSubmittingImplementationTask(true);
 
+    const { error: eligibilityError } = await supabase.rpc(
+      "qualisphere_validate_ncmr_implementation_assignee",
+      { p_ncmr_id: id, p_email: normalizedAssignee }
+    );
+    if (eligibilityError) {
+      setSubmittingImplementationTask(false);
+      alert(eligibilityError.message);
+      return;
+    }
+
     let assignmentAttachments: any[] = [];
 
     try {
