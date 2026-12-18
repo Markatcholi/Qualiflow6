@@ -146,6 +146,8 @@ export default function NcmrReworkWorkPackagePage() {
     if (!window.confirm("Return this Rework task to the NCMR owner for refinement or clarification?")) return;
     setReturning(true);
     try {
+      const { error: permissionError } = await supabase.rpc("qualisphere_validate_ncmr_rework_completion", { p_task_id: task.id });
+      if (permissionError) throw new Error(permissionError.message);
       const now = new Date().toISOString();
       const { data: updated, error } = await supabase.from("approval_tasks").update({ status: "returned", returned_reason: reason.trim(), returned_by: userEmail, returned_at: now }).eq("id", task.id).eq("entity_type", "ncmr").eq("entity_id", id).eq("task_type", "rework_task").eq("assigned_to_email", normalizeEmail(userEmail)).eq("status", "pending").select("*");
       if (error) throw new Error(error.message);
@@ -215,6 +217,8 @@ export default function NcmrReworkWorkPackagePage() {
     setSubmitting(true);
 
     try {
+      const { error: permissionError } = await supabase.rpc("qualisphere_validate_ncmr_rework_completion", { p_task_id: task.id });
+      if (permissionError) throw new Error(permissionError.message);
       const now = new Date().toISOString();
       const signatureMeaning =
         "NCMR Rework Implementation: I confirm that the assigned Rework has been completed as documented.";
