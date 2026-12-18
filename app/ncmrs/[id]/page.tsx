@@ -17,6 +17,7 @@ export default function NcmrDetailPage() {
 
   const [record, setRecord] = useState<any>(null);
   const [explicitCoordinationTenant, setExplicitCoordinationTenant] = useState<string | null>(null);
+  const [ncmrRoleContext, setNcmrRoleContext] = useState<{ is_internal: boolean; permissions: string[] } | null>(null);
   const [linkedCapa, setLinkedCapa] = useState<any>(null);
   const [linkedScar, setLinkedScar] = useState<any>(null);
   const [scarJustification, setScarJustification] = useState("");
@@ -1910,7 +1911,10 @@ export default function NcmrDetailPage() {
       };
     }
 
-    return validateApproverEmails(emails);
+    const validation = await validateApproverEmails(emails);
+    if (!validation.valid) return validation;
+    const { error } = await supabase.rpc("qualisphere_validate_ncmr_remaining_assignees", { p_ncmr_id: id, p_emails: emails, p_task_type: "mrb_approval" });
+    return error ? { valid: false, message: error.message } : validation;
   };
 
   const loadMrbApproversFromMatrix = async () => {
@@ -2038,6 +2042,9 @@ export default function NcmrDetailPage() {
       alert(`Reviewer cannot be added.\n\n${manualValidation.message}`);
       return;
     }
+
+    const { error: permissionError } = await supabase.rpc("qualisphere_validate_ncmr_remaining_assignees", { p_ncmr_id: id, p_emails: [normalizedManualEmail], p_task_type: "mrb_approval" });
+    if (permissionError) return alert(permissionError.message);
 
     const nextOrder =
       mrbApprovers.length > 0
@@ -2314,6 +2321,24 @@ export default function NcmrDetailPage() {
       return;
     }
 
+    const requiredApprovers = mrbApprovers
+      .filter((approver: any) => approver.is_required !== false)
+      .filter((approver: any) => approver.approver_email);
+
+    if (requiredApprovers.length === 0) {
+      alert("At least one required reviewer must be configured before submitting for MRB approval.");
+      setSubmittingMrbApproval(false);
+      return;
+    }
+
+    const approverValidation = await validateConfiguredApproverRows(requiredApprovers);
+
+    if (!approverValidation.valid) {
+      alert(`MRB approval cannot be submitted.\n\n${approverValidation.message}`);
+      setSubmittingMrbApproval(false);
+      return;
+    }
+
     const { error: workflowSaveError } = await supabase
       .from("ncmrs")
       .update({
@@ -2410,24 +2435,6 @@ export default function NcmrDetailPage() {
       alert(
         `MRB approval cannot be submitted because the controlled decision snapshot could not be recorded.\n\n${snapshotError.message}`
       );
-      setSubmittingMrbApproval(false);
-      return;
-    }
-
-    const requiredApprovers = mrbApprovers
-      .filter((approver: any) => approver.is_required !== false)
-      .filter((approver: any) => approver.approver_email);
-
-    if (requiredApprovers.length === 0) {
-      alert("At least one required reviewer must be configured before submitting for MRB approval.");
-      setSubmittingMrbApproval(false);
-      return;
-    }
-
-    const approverValidation = await validateConfiguredApproverRows(requiredApprovers);
-
-    if (!approverValidation.valid) {
-      alert(`MRB approval cannot be submitted.\n\n${approverValidation.message}`);
       setSubmittingMrbApproval(false);
       return;
     }
@@ -2594,6 +2601,8 @@ This approval becomes part of the official electronic quality record. MRB approv
   };
 
   const isAuthorizedToResetMrbApprovalWorkflow = () => {
+    if (!ncmrRoleContext) return false;
+    if (ncmrRoleContext.is_internal) return ncmrRoleContext.permissions.includes("ncmr.coordinate");
     const normalizedRole = String(userRole || "")
       .trim()
       .toLowerCase()
@@ -4057,6 +4066,7 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
   };
 
   const saveWorkflow = async () => {
+    if (!isCurrentNcmrOwner() && !isElevatedNcmrAuthority()) return alert("Only the assigned NCMR owner or authorized coordinator can save this workflow.");
     if (record?.is_locked) {
       alert("This record is locked after electronic signature and cannot be edited.");
       return;
@@ -4364,6 +4374,7 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
   const ncmrTenantId = record?.tenant_id;
   useEffect(() => {
     setExplicitCoordinationTenant(null);
+    setNcmrRoleContext(null);
     if (!ncmrTenantId || !userEmail) return;
     let active = true;
     void supabase.rpc("qualisphere_can_coordinate_module", {
@@ -4371,16 +4382,22 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
     }).then(({ data }) => {
       if (active && data === true) setExplicitCoordinationTenant(ncmrTenantId);
     });
+    void supabase.rpc("qualisphere_ncmr_role_context", { p_ncmr_id: id }).then(({ data }) => {
+      if (active && data) setNcmrRoleContext(data);
+    });
     return () => { active = false; };
-  }, [ncmrTenantId, userEmail]);
+  }, [ncmrTenantId, userEmail, id]);
 
   const isElevatedNcmrAuthority = () => {
+    if (!ncmrRoleContext) return false;
+    if (ncmrRoleContext.is_internal) return ncmrRoleContext.permissions.includes("ncmr.coordinate");
     if (explicitCoordinationTenant && explicitCoordinationTenant === ncmrTenantId) return true;
     const role = String(userRole || "").trim().toLowerCase();
     return ["administrator", "admin", "ncmr administrator", "vp quality", "vp_quality"].includes(role);
   };
 
   const isCurrentNcmrOwner = () =>
+    !!ncmrRoleContext && (!ncmrRoleContext.is_internal || ncmrRoleContext.permissions.includes("ncmr.own")) &&
     normalizeApproverEmail(record?.owner || record?.owner_email) ===
     normalizeApproverEmail(userEmail);
 
@@ -4813,6 +4830,8 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
 
     setSubmittingReworkTask(true);
     try {
+      const { error: permissionError } = await supabase.rpc("qualisphere_validate_ncmr_remaining_assignees", { p_ncmr_id: id, p_emails: [normalizedAssignee], p_task_type: "rework_task" });
+      if (permissionError) throw new Error(permissionError.message);
       const assignmentAttachments = await uploadReworkAssignmentAttachments(editingReturnedTask?.assignment_attachments || []);
       let task: any = null;
 
@@ -5239,6 +5258,7 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
   };
 
   const closeNcmr = async () => {
+    if (!isCurrentNcmrOwner()) return alert("Only the current NCMR owner with ownership permission can close this NCMR.");
     if (record?.is_locked) {
       alert("This record is locked after electronic signature and cannot be edited.");
       return;
@@ -5783,7 +5803,7 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
           </div>
 
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-            <button onClick={saveWorkflow} disabled={isLocked}>
+            <button onClick={saveWorkflow} disabled={isLocked || (!isCurrentNcmrOwner() && !isElevatedNcmrAuthority())}>
               Save Workflow
             </button>
 
