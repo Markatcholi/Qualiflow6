@@ -253,4 +253,23 @@ create policy collaboration_participants_ncmr_functional_view on public.collabor
  using (public.qualisphere_ncmr_thread_visible(thread_id));
 create policy collaboration_comments_ncmr_functional_view on public.collaboration_comments as restrictive for select to authenticated
  using (public.qualisphere_ncmr_thread_visible(thread_id));
+
+create or replace function public.qualisphere_guard_ncmr_view_only_task_write()
+returns trigger language plpgsql security definer set search_path='' as $$
+declare v_type text; v_id uuid; v_tenant uuid;
+begin
+ if tg_op='DELETE' then v_type:=old.entity_type; v_id:=old.entity_id;
+ else v_type:=new.entity_type; v_id:=new.entity_id; end if;
+ if v_type='ncmr' and auth.uid() is not null then
+  select n.tenant_id into v_tenant from public.ncmrs n join public.tenants t on t.id=n.tenant_id and t.is_internal where n.id=v_id;
+  if v_tenant is not null and not (public.qualisphere_ncmr_permissions(v_tenant) && array['ncmr.create','ncmr.own','ncmr.coordinate','ncmr.task.operational','ncmr.task.technical','ncmr.mrb.approve']) then
+   raise exception 'View-only NCMR access does not authorize task changes.';
+  end if;
+ end if;
+ if tg_op='DELETE' then return old; end if;
+ return new;
+end;
+$$;
+revoke all on function public.qualisphere_guard_ncmr_view_only_task_write() from public,anon,authenticated;
+create trigger trg_ncmr_view_only_task_write before insert or update or delete on public.approval_tasks for each row execute function public.qualisphere_guard_ncmr_view_only_task_write();
 commit;
