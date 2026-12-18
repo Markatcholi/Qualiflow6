@@ -193,7 +193,7 @@ create trigger trg_04_ncmr_workflow_update_permission before update on public.nc
 -- Child record mutations: existing owners/coordinators, intake creation, assigned
 -- rework results, and assigned MRB rejection configuration updates.
 create or replace function public.qualisphere_guard_ncmr_child_function()
-returns trigger language plpgsql security definer set search_path='' as $
+returns trigger language plpgsql security definer set search_path='' as $$
 declare v_id uuid; v_tenant uuid; v_permissions text[]; v_email text:=lower(trim(coalesce(auth.jwt()->>'email','')));
 begin
  if tg_op='DELETE' then v_id:=old.ncmr_id; else v_id:=new.ncmr_id; end if;
@@ -216,7 +216,7 @@ begin
  end if;
  raise exception 'Your NCMR functional permissions do not authorize this record change.';
 end;
-$;
+$$;
 revoke all on function public.qualisphere_guard_ncmr_child_function() from public,anon,authenticated;
 create trigger trg_ncmr_affected_items_functional_write before insert or update or delete on public.ncmr_affected_items for each row execute function public.qualisphere_guard_ncmr_child_function();
 create trigger trg_ncmr_mrb_approvers_functional_write before insert or update or delete on public.ncmr_mrb_approvers for each row execute function public.qualisphere_guard_ncmr_child_function();
