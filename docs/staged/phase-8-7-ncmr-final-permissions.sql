@@ -163,7 +163,7 @@ create policy ncmrs_functional_view on public.ncmrs as restrictive for select to
 create policy ncmr_affected_items_functional_view on public.ncmr_affected_items as restrictive for select to authenticated using (public.qualisphere_can_access_ncmr(ncmr_id));
 create policy ncmr_comments_functional_view on public.ncmr_comments as restrictive for select to authenticated using (public.qualisphere_can_access_ncmr(ncmr_id));
 create policy ncmr_mrb_approvers_functional_view on public.ncmr_mrb_approvers as restrictive for select to authenticated using (public.qualisphere_can_access_ncmr(ncmr_id));
-create policy ncmr_mrb_reviewers_functional_view on public.ncmr_mrb_reviewers as restrictive for select to authenticated using (public.qualisphere_can_access_ncmr(ncmr_id));
+create policy ncmr_mrb_reviewers_functional_view on public.ncmr_mrb_reviewers as restrictive for select to authenticated using (public.qualisphere_can_access_ncmr(ncmr_id::uuid));
 
 -- Prevent non-governing employees from saving the owner workflow. Preserve the
 -- intake attachment write and the assigned reviewer's existing decision summary write.
@@ -196,7 +196,7 @@ create or replace function public.qualisphere_guard_ncmr_child_function()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare v_id uuid; v_tenant uuid; v_permissions text[]; v_email text:=lower(trim(coalesce(auth.jwt()->>'email','')));
 begin
- if tg_op='DELETE' then v_id:=old.ncmr_id; else v_id:=new.ncmr_id; end if;
+ if tg_op='DELETE' then v_id:=old.ncmr_id::uuid; else v_id:=new.ncmr_id::uuid; end if;
  select n.tenant_id into v_tenant from public.ncmrs n join public.tenants t on t.id=n.tenant_id and t.is_internal where n.id=v_id;
  if v_tenant is null or auth.uid() is null then if tg_op='DELETE' then return old; else return new; end if; end if;
  if tg_op='UPDATE' and new.ncmr_id is distinct from old.ncmr_id then raise exception 'An NCMR child record cannot change parent.'; end if;
@@ -222,4 +222,35 @@ create trigger trg_ncmr_affected_items_functional_write before insert or update 
 create trigger trg_ncmr_mrb_approvers_functional_write before insert or update or delete on public.ncmr_mrb_approvers for each row execute function public.qualisphere_guard_ncmr_child_function();
 create trigger trg_ncmr_mrb_reviewers_functional_write before insert or update or delete on public.ncmr_mrb_reviewers for each row execute function public.qualisphere_guard_ncmr_child_function();
 create trigger trg_ncmr_comments_functional_write before insert or update or delete on public.ncmr_comments for each row execute function public.qualisphere_guard_ncmr_child_function();
+
+-- Read-only NCMR records cannot be deleted by a viewer.
+create policy ncmrs_functional_delete on public.ncmrs as restrictive for delete to authenticated
+ using (not exists(select 1 from public.tenants t where t.id=tenant_id and t.is_internal) or public.qualisphere_can_govern_ncmr_tasks(id));
+
+-- Apply the Internal view permission to frozen records and linked history as well.
+create or replace function public.qualisphere_ncmr_functional_record_visible(p_ncmr_id uuid)
+returns boolean language sql stable security definer set search_path='' as $$
+ select not exists(select 1 from public.ncmrs n join public.tenants t on t.id=n.tenant_id and t.is_internal where n.id=p_ncmr_id)
+ or public.qualisphere_can_access_ncmr(p_ncmr_id);
+$$;
+revoke all on function public.qualisphere_ncmr_functional_record_visible(uuid) from public,anon;
+grant execute on function public.qualisphere_ncmr_functional_record_visible(uuid) to authenticated;
+create policy qms_record_snapshots_ncmr_functional_view on public.qms_record_snapshots as restrictive for select to authenticated
+ using (lower(coalesce(module_code,''))<>'ncmr' or public.qualisphere_ncmr_functional_record_visible(record_id));
+create policy qms_decision_snapshots_ncmr_functional_view on public.qms_decision_snapshots as restrictive for select to authenticated
+ using (lower(coalesce(module_code,''))<>'ncmr' or public.qualisphere_ncmr_functional_record_visible(record_id));
+create policy audit_logs_ncmr_functional_view on public.audit_logs as restrictive for select to authenticated
+ using (lower(coalesce(entity_type,''))<>'ncmr' or public.qualisphere_ncmr_functional_record_visible(entity_id));
+create policy collaboration_threads_ncmr_functional_view on public.collaboration_threads as restrictive for select to authenticated
+ using (lower(coalesce(module,''))<>'ncmr' or public.qualisphere_ncmr_functional_record_visible(record_id));
+create or replace function public.qualisphere_ncmr_thread_visible(p_thread_id uuid)
+returns boolean language sql stable security definer set search_path='' as $$
+ select not exists(select 1 from public.collaboration_threads th where th.id=p_thread_id and lower(th.module)='ncmr' and not public.qualisphere_ncmr_functional_record_visible(th.record_id));
+$$;
+revoke all on function public.qualisphere_ncmr_thread_visible(uuid) from public,anon;
+grant execute on function public.qualisphere_ncmr_thread_visible(uuid) to authenticated;
+create policy collaboration_participants_ncmr_functional_view on public.collaboration_participants as restrictive for select to authenticated
+ using (public.qualisphere_ncmr_thread_visible(thread_id));
+create policy collaboration_comments_ncmr_functional_view on public.collaboration_comments as restrictive for select to authenticated
+ using (public.qualisphere_ncmr_thread_visible(thread_id));
 commit;
