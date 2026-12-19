@@ -42,6 +42,7 @@ type Capa = {
 export default function CapaPage() {
   const [list, setList] = useState<Capa[]>([]);
   const [userRole, setUserRole] = useState("");
+  const [canInitiateCapa, setCanInitiateCapa] = useState(false);
   const [userEmail, setUserEmail] = useState("");
 
   const [title, setTitle] = useState("");
@@ -72,12 +73,14 @@ export default function CapaPage() {
     if (error) {
       console.warn("Unable to load tenant-scoped CAPA roles:", error.message);
       setUserRole("");
+      setCanInitiateCapa(false);
       return;
     }
 
     const roleCodes = (data || []).map((item: any) =>
       String(item.role_code || "").trim().toLowerCase(),
     );
+    setCanInitiateCapa(!roleCodes.includes("capa_permission_enforced") || roleCodes.includes("capa_initiator"));
     setUserRole(
       roleCodes.includes("vp_quality")
         ? "vp_quality"
@@ -118,6 +121,7 @@ export default function CapaPage() {
   };
 
   const createDirectCapa = async () => {
+    if (!canInitiateCapa) { alert("CAPA initiation permission is required."); return; }
     if (!title) {
       alert("Problem statement is required.");
       return;
@@ -153,7 +157,7 @@ export default function CapaPage() {
 
     if (!validOwnerEmails.has(normalizedOwner)) {
       alert(
-        "The selected CAPA owner does not have active CAPA access in this Company Account. Assign CAPA access in Company Administration before creating this CAPA."
+        "The selected CAPA owner must be an active employee authorized for CAPA ownership in this Company Account."
       );
       return;
     }
@@ -499,7 +503,7 @@ export default function CapaPage() {
           </div>
         </div>
       </section>
-<section style={sectionStyle}>
+{canInitiateCapa && <section style={sectionStyle}>
         <h2>Initiate Direct CAPA</h2>
         <p style={{ color: "#4b5563", marginTop: 0 }}>
           Complete the initiation package before submitting for Quality approval.
@@ -619,7 +623,7 @@ export default function CapaPage() {
         <button onClick={createDirectCapa} style={primaryButtonStyle}>
           Create CAPA
         </button>
-      </section>
+      </section>}
 
       <section style={sectionStyle}>
         <h2>Search / Filters</h2>
