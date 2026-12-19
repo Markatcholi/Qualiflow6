@@ -1002,7 +1002,11 @@ export default function NcmrPage() {
       if (!tenant) throw new Error("Unable to resolve your company account.");
 
       let allowed = true;
-      if (tenant.is_internal === true) {
+      const { data: enforcementActive, error: enforcementError } = await supabase.rpc(
+        "qualisphere_ncmr_enforcement_enabled", { p_tenant_id: membership.tenant_id }
+      );
+      if (enforcementError) throw enforcementError;
+      if (enforcementActive === true) {
         const { data: permissions, error: permissionError } = await supabase.rpc(
           "qualisphere_ncmr_permissions", { p_tenant_id: membership.tenant_id }
         );
