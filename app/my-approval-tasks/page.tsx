@@ -88,14 +88,20 @@ export default function MyApprovalTasksPage() {
       (findingRows || []).forEach((row:any) => { auditFindingParents[row.id] = row.audit_id; });
     }
 
-    const assignedTaskItems = (data || []).map((task: any) => ({
+    const { data: capaRoleRows, error: capaRoleError } = await supabase.rpc("qualisphere_current_capa_role_codes");
+    const capaRoleCodes = new Set((capaRoleRows || []).map((row: any) => String(row.role_code || "")));
+    const capaPermissionActive = capaRoleCodes.has("capa_permission_enforced");
+    const assignedTaskItems = (data || []).filter((task: any) =>
+      String(task.entity_type || "").toLowerCase() !== "capa" || task.status !== "pending" ||
+      (!capaRoleError && (!capaPermissionActive || capaRoleCodes.has(task.task_type === "capa_implementation_task" ? "capa_task_owner" : "approver")))
+    ).map((task: any) => ({
       ...task,
       workspace_item_type: "assigned_task",
       parent_audit_id: String(task.entity_type || "").toLowerCase() === "audit_finding" ? auditFindingParents[task.entity_id] : undefined,
     }));
 
     const ownedCapaItems = (ownedCapaData || [])
-      .filter((capa: any) => shouldShowOwnedCapaWork(capa))
+      .filter((capa: any) => !capaRoleError && (!capaPermissionActive || capaRoleCodes.has("capa_owner")) && shouldShowOwnedCapaWork(capa))
       .map((capa: any) => ({
         ...capa,
         workspace_item_type: "owned_capa",
