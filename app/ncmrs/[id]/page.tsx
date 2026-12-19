@@ -17,7 +17,7 @@ export default function NcmrDetailPage() {
 
   const [record, setRecord] = useState<any>(null);
   const [explicitCoordinationTenant, setExplicitCoordinationTenant] = useState<string | null>(null);
-  const [ncmrRoleContext, setNcmrRoleContext] = useState<{ is_internal: boolean; permissions: string[] } | null>(null);
+  const [ncmrRoleContext, setNcmrRoleContext] = useState<{ is_internal: boolean; enforcement_active: boolean; permissions: string[] } | null>(null);
   const [linkedCapa, setLinkedCapa] = useState<any>(null);
   const [linkedScar, setLinkedScar] = useState<any>(null);
   const [scarJustification, setScarJustification] = useState("");
@@ -1827,9 +1827,7 @@ export default function NcmrDetailPage() {
     }
 
     const { data, error } = await supabase
-      .from("user_roles")
-      .select("user_email")
-      .in("user_email", normalizedEmails);
+      .rpc("qualisphere_ncmr_employee_directory", { p_ncmr_id: id });
 
     if (error) {
       return {
@@ -1877,9 +1875,7 @@ export default function NcmrDetailPage() {
 
     if (formatValidEmails.length > 0) {
       const { data, error } = await supabase
-        .from("user_roles")
-        .select("user_email")
-        .in("user_email", formatValidEmails);
+        .rpc("qualisphere_ncmr_employee_directory", { p_ncmr_id: id });
 
       if (error) {
         throw new Error(`Unable to validate approver emails against system users: ${error.message}`);
@@ -2602,7 +2598,7 @@ This approval becomes part of the official electronic quality record. MRB approv
 
   const isAuthorizedToResetMrbApprovalWorkflow = () => {
     if (!ncmrRoleContext) return false;
-    if (ncmrRoleContext.is_internal) return ncmrRoleContext.permissions.includes("ncmr.coordinate");
+    if (ncmrRoleContext.enforcement_active) return ncmrRoleContext.permissions.includes("ncmr.coordinate");
     const normalizedRole = String(userRole || "")
       .trim()
       .toLowerCase()
@@ -4390,14 +4386,14 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
 
   const isElevatedNcmrAuthority = () => {
     if (!ncmrRoleContext) return false;
-    if (ncmrRoleContext.is_internal) return ncmrRoleContext.permissions.includes("ncmr.coordinate");
+    if (ncmrRoleContext.enforcement_active) return ncmrRoleContext.permissions.includes("ncmr.coordinate");
     if (explicitCoordinationTenant && explicitCoordinationTenant === ncmrTenantId) return true;
     const role = String(userRole || "").trim().toLowerCase();
     return ["administrator", "admin", "ncmr administrator", "vp quality", "vp_quality"].includes(role);
   };
 
   const isCurrentNcmrOwner = () =>
-    !!ncmrRoleContext && (!ncmrRoleContext.is_internal || ncmrRoleContext.permissions.includes("ncmr.own")) &&
+    !!ncmrRoleContext && (!ncmrRoleContext.enforcement_active || ncmrRoleContext.permissions.includes("ncmr.own")) &&
     normalizeApproverEmail(record?.owner || record?.owner_email) ===
     normalizeApproverEmail(userEmail);
 
