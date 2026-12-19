@@ -178,7 +178,7 @@ export default function NcmrCollaborationPage() {
 
         const [recordResponse, usersResponse] = await Promise.all([
           supabase.from("ncmrs").select("*").eq("id", id).maybeSingle(),
-          supabase.from("user_roles").select("user_email,job_title,department,account_status").order("user_email"),
+          supabase.rpc("qualisphere_ncmr_employee_directory", { p_ncmr_id: id }),
         ]);
 
         if (recordResponse.error) throw new Error(recordResponse.error.message);
