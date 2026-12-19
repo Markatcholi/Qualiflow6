@@ -109,7 +109,6 @@ export default function EnterpriseCapaWorkflowPage() {
   const [approvalMatrixTemplates, setApprovalMatrixTemplates] = useState<any[]>(
     [],
   );
-  const [availableOwnerUsers, setAvailableOwnerUsers] = useState<string[]>([]);
   const [selectedApprovalMatrixByGate, setSelectedApprovalMatrixByGate] =
     useState<Record<string, string>>({});
   const [manualApproverEmailByGate, setManualApproverEmailByGate] = useState<
@@ -133,6 +132,7 @@ export default function EnterpriseCapaWorkflowPage() {
   const [userEmail, setUserEmail] = useState("");
   const [userRole, setUserRole] = useState("");
   const [userSecurityRoles, setUserSecurityRoles] = useState<string[]>([]);
+  const [capaRolesLoaded, setCapaRolesLoaded] = useState(false);
 
   const [activeSection, setActiveSection] = useState("initiation");
   const [expandedSections, setExpandedSections] = useState<string[]>([
@@ -210,7 +210,9 @@ export default function EnterpriseCapaWorkflowPage() {
       .trim()
       .toLowerCase();
 
+  const functionalCapa = userSecurityRoles.includes("capa_permission_enforced");
   const isRecordOwner =
+    capaRolesLoaded && (!functionalCapa || userSecurityRoles.includes("capa_owner")) &&
     Boolean(currentUserEmail) &&
     Boolean(recordOwnerEmail) &&
     currentUserEmail === recordOwnerEmail;
@@ -331,9 +333,9 @@ export default function EnterpriseCapaWorkflowPage() {
         normalizedUserRole === role || normalizedSecurityRoles.includes(role),
     );
 
-  const canApprove = hasSecurityRole("approver", "vp_quality");
+  const canApprove = capaRolesLoaded && hasSecurityRole("approver", "vp_quality");
 
-  const canAdministrativelyReassign = hasSecurityRole(
+  const canAdministrativelyReassign = capaRolesLoaded && hasSecurityRole(
     "admin",
     "administrator",
     "coordinator",
@@ -343,7 +345,7 @@ export default function EnterpriseCapaWorkflowPage() {
   );
 
   const canReturnCapaWorkflow =
-    !isLocked &&
+    capaRolesLoaded && !isLocked &&
     investigationApproved &&
     hasSecurityRole("capa_administrator", "capa_coordinator", "vp_quality");
 
@@ -371,7 +373,8 @@ export default function EnterpriseCapaWorkflowPage() {
     if (roleError) {
       console.warn("Unable to load tenant-scoped CAPA roles:", roleError.message);
       setUserRole("");
-      setUserSecurityRoles([]);
+      setUserSecurityRoles(["capa_permission_enforced"]);
+      setCapaRolesLoaded(true);
       return;
     }
 
@@ -379,6 +382,7 @@ export default function EnterpriseCapaWorkflowPage() {
     setUserSecurityRoles(
       (assignedRoles || []).map((item: any) => String(item.role_code || "")),
     );
+    setCapaRolesLoaded(true);
   };
 
   const fetchRecord = async () => {
@@ -452,32 +456,7 @@ export default function EnterpriseCapaWorkflowPage() {
     setTasksLoaded(true);
   };
 
-  const fetchAvailableOwnerUsers = async () => {
-    const { data, error } = await supabase.rpc(
-      "qualisphere_capa_authorized_users",
-      { p_purpose: "owner" },
-    );
 
-    if (error) {
-      console.warn("Unable to load tenant-scoped CAPA-enabled users:", error.message);
-      setAvailableOwnerUsers([]);
-      return;
-    }
-
-    setAvailableOwnerUsers(
-      Array.from(
-        new Set(
-          (data || [])
-            .map((item: any) =>
-              String(item.user_email || "")
-                .trim()
-                .toLowerCase(),
-            )
-            .filter(Boolean),
-        ),
-      ),
-    );
-  };
 
   const fetchApprovalMatrixTemplates = async () => {
     const { data, error } = await supabase
@@ -606,7 +585,6 @@ export default function EnterpriseCapaWorkflowPage() {
       fetchUserRole();
       fetchRecord();
       fetchTasks();
-      fetchAvailableOwnerUsers();
       fetchApprovalMatrixTemplates();
       fetchGateApprovers();
       fetchApprovalTasks();
@@ -617,6 +595,7 @@ export default function EnterpriseCapaWorkflowPage() {
   useEffect(() => {
     const normalizePostApprovalStage = async () => {
       if (
+        !canEditRecord ||
         startingImplementation ||
         !tasksLoaded ||
         !record ||
@@ -650,6 +629,7 @@ export default function EnterpriseCapaWorkflowPage() {
     tasksLoaded,
     implementationTaskExecutionStarted,
     startingImplementation,
+    canEditRecord,
   ]);
 
   const addAuditLog = async (action: string, details: string) => {
@@ -2995,21 +2975,18 @@ This approval becomes part of the official electronic quality record.`,
       return;
     }
 
-    const { data: validOwner, error: ownerValidationError } = await supabase
-      .from("user_roles")
-      .select("user_email")
-      .eq("user_email", normalizedNewOwner)
-      .maybeSingle();
+    const { data: validOwners, error: ownerValidationError } = await supabase.rpc(
+      "qualisphere_capa_authorized_users", { p_purpose: "owner" },
+    );
 
     if (ownerValidationError) {
       alert(ownerValidationError.message);
       return;
     }
 
-    if (!validOwner?.user_email) {
-      alert(
-        "The selected CAPA owner is not a valid QualiSphere user. Please select a valid user.",
-      );
+    if (!(validOwners || []).some((candidate: any) => String(candidate.user_email || "").trim().toLowerCase() === normalizedNewOwner)) {
+      alert("CAPA Owner must be an active employee authorized for CAPA ownership in this Company Account.");
+      setNewOwnerEmail("");
       return;
     }
 
@@ -3051,6 +3028,7 @@ This approval becomes part of the official electronic quality record.`,
     setReassigningOwner(false);
 
     if (error) {
+      setNewOwnerEmail("");
       alert(error.message);
       return;
     }
@@ -3694,24 +3672,13 @@ This approval becomes part of the official electronic quality record.`,
 
           <div style={ownerManagementGridStyle}>
             <Field label="New CAPA Owner">
-              <select
+              <input
+                type="email"
                 value={newOwnerEmail}
                 onChange={(event) => setNewOwnerEmail(event.target.value)}
+                placeholder="owner@company.com"
                 style={inputStyle(false)}
-              >
-                <option value="">Select user</option>
-                {availableOwnerUsers
-                  .filter(
-                    (candidate) =>
-                      candidate !==
-                      String(recordOwnerEmail || "").toLowerCase(),
-                  )
-                  .map((candidate) => (
-                    <option key={candidate} value={candidate}>
-                      {candidate}
-                    </option>
-                  ))}
-              </select>
+              />
             </Field>
 
             {!isRecordOwner && canAdministrativelyReassign ? (
