@@ -227,7 +227,13 @@ export default function HomePage() {
         throw new Error(taskResponse.error.message);
       }
 
-      let rawAssignedTasks = taskResponse.data || [];
+      // The CAPA role RPC returns capability-derived codes when enforcement is active.
+      const { data: capaRoleRows, error: capaRoleError } = await supabase.rpc("qualisphere_current_capa_role_codes");
+      const capaRoleCodes = new Set((capaRoleRows || []).map((row: any) => String(row.role_code || "")));
+      const capaPermissionActive = capaRoleCodes.has("capa_permission_enforced");
+      const capaTaskAllowed = (task: any) => String(task.entity_type || "").toLowerCase() !== "capa" ||
+        (!capaRoleError && (!capaPermissionActive || capaRoleCodes.has(task.task_type === "capa_implementation_task" ? "capa_task_owner" : "approver")));
+      let rawAssignedTasks = (taskResponse.data || []).filter(capaTaskAllowed);
       const internalCoordinatorRole = internalTenant ? await supabase.from("user_security_roles").select("role_code").ilike("user_email",userEmail).eq("role_code","document_control_coordinator").limit(1) : null;
       const explicitDocumentCoordination = await supabase.rpc("qualisphere_can_coordinate_module", {
         p_tenant_id: tenantId, p_module_code: "controlled_documents",
@@ -297,7 +303,8 @@ export default function HomePage() {
           : { data: [], error: null },
       ]);
       const entitlementFilteredOwnedItems = ownedRecordItems.filter(
-        (item: any) => internalTenant || workItemModuleEnabled(item, entitlementSet)
+        (item: any) => (internalTenant || workItemModuleEnabled(item, entitlementSet)) &&
+          (item.workspace_item_type !== "owned_capa" || (!capaRoleError && (!capaPermissionActive || capaRoleCodes.has("capa_owner"))))
       );
       const entitlementFilteredDocumentReviewItems = documentReviewItems.filter(
         (item: any) => internalTenant || workItemModuleEnabled(item, entitlementSet)
