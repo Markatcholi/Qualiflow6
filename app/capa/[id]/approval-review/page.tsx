@@ -148,6 +148,7 @@ export default function CapaApprovalReviewPage() {
   const [userEmail, setUserEmail] = useState("");
   const [comments, setComments] = useState("");
   const [loading, setLoading] = useState(true);
+  const [hasApprovalPermission, setHasApprovalPermission] = useState(false);
 
   const visibleSections = useMemo(() => getVisibleSections(gate), [gate]);
 
@@ -176,6 +177,9 @@ export default function CapaApprovalReviewPage() {
     }
 
     setRecord(capaData);
+    const { data: roleRows, error: roleError } = await supabase.rpc("qualisphere_current_capa_role_codes");
+    const roleCodes = (roleRows || []).map((row: any) => String(row.role_code || ""));
+    setHasApprovalPermission(!roleError && (!roleCodes.includes("capa_permission_enforced") || roleCodes.includes("approver")));
 
     let taskQuery = supabase
       .from("approval_tasks")
@@ -414,7 +418,7 @@ export default function CapaApprovalReviewPage() {
   };
 
   const isAssignedApprover = () => {
-    if (!task) return false;
+    if (!task || !hasApprovalPermission) return false;
     return (
       String(task.assigned_to_email || "").toLowerCase() ===
       String(userEmail || "").toLowerCase()
