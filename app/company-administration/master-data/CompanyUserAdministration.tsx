@@ -370,7 +370,7 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
         <fieldset style={{marginBottom:12}}><legend>Functional permissions</legend>
                           {Array.from(new Set(permissions.map(p => p.module_code))).sort().map(moduleCode => (
                             <details key={moduleCode} open style={{border:"1px solid #e5e7eb",borderRadius:6,padding:8,marginBottom:8}}>
-                              <summary style={{cursor:"pointer",fontWeight:600,marginBottom:8}}>{moduleCode === "suppliers" ? "Receiving Inspection" : moduleCode === "ncmr" ? "NCMR" : moduleCode.replace(/_/g," ")}</summary>
+                              <summary style={{cursor:"pointer",fontWeight:600,marginBottom:8}}>{moduleCode === "suppliers" ? "Receiving Inspection" : moduleCode === "ncmr" ? "NCMR" : moduleCode === "controlled_documents" ? "Controlled Documents" : moduleCode.replace(/_/g," ")}</summary>
                               {permissions.filter(p => p.module_code === moduleCode).map(p=><label key={p.code} style={{display:"block",marginBottom:6}}><input type="checkbox" checked={selectedPermissions.includes(p.code)} onChange={e=>setSelectedPermissions(old=>e.target.checked?[...old,p.code]:old.filter(code=>code!==p.code))} /> {p.label}</label>)}
                             </details>
                           ))}
@@ -385,7 +385,7 @@ export default function CompanyUserAdministration({ tenantId, administratorEmail
               {editingRoleId===role.id && <fieldset style={{marginTop:12,padding:12,borderRadius:6}}><legend>Functional permissions</legend>
                 {Array.from(new Set(visibleEditingPermissions.map(p => p.module_code))).sort().map(moduleCode => (
                   <details key={moduleCode} open style={{border:"1px solid #e5e7eb",borderRadius:6,padding:8,marginBottom:8}}>
-                    <summary style={{cursor:"pointer",fontWeight:600,marginBottom:8}}>{moduleCode === "suppliers" ? "Receiving Inspection" : moduleCode === "ncmr" ? "NCMR" : moduleCode.replace(/_/g," ")}</summary>
+                    <summary style={{cursor:"pointer",fontWeight:600,marginBottom:8}}>{moduleCode === "suppliers" ? "Receiving Inspection" : moduleCode === "ncmr" ? "NCMR" : moduleCode === "controlled_documents" ? "Controlled Documents" : moduleCode.replace(/_/g," ")}</summary>
                     {visibleEditingPermissions.filter(p => p.module_code === moduleCode).map(p=><label key={p.code} style={{display:"block",marginBottom:8}}><input type="checkbox" disabled={savingRole} checked={editingPermissions.includes(p.code)} onChange={e=>setEditingPermissions(old=>e.target.checked?[...old,p.code]:old.filter(code=>code!==p.code))}/> {p.label}</label>)}
                   </details>
                 ))}
