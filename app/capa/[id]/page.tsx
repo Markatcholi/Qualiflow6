@@ -70,9 +70,13 @@ type EvidenceAttachment = {
   uploaded_by: string;
 };
 
+type TaskEvidenceFile = { name: string; path: string; uploaded_at?: string; uploaded_by?: string };
+type CapaTaskReview = { assignment_id: string; decision: "accepted" | "rejected"; review_comment: string; reviewed_by: string; reviewed_at: string };
 type CapaApprovalTask = {
   id: string;
   capa_task_id: string | null;
+  completion_comment?: string | null;
+  task_attachments?: TaskEvidenceFile[] | null;
   entity_type: string | null;
   entity_id: string | null;
   task_type: string | null;
@@ -105,6 +109,9 @@ export default function EnterpriseCapaWorkflowPage() {
   const [tasksLoaded, setTasksLoaded] = useState(false);
   const [gateApprovers, setGateApprovers] = useState<CapaGateApprover[]>([]);
   const [approvalTasks, setApprovalTasks] = useState<CapaApprovalTask[]>([]);
+  const [taskReviews, setTaskReviews] = useState<CapaTaskReview[]>([]);
+  const [taskEvidenceFiles, setTaskEvidenceFiles] = useState<Record<string, File[]>>({});
+  const [reviewingTaskId, setReviewingTaskId] = useState("");
   const [auditHistory, setAuditHistory] = useState<CapaAuditEntry[]>([]);
   const [auditHistoryLoading, setAuditHistoryLoading] = useState(false);
   const [approvalMatrixTemplates, setApprovalMatrixTemplates] = useState<any[]>(
@@ -336,6 +343,22 @@ export default function EnterpriseCapaWorkflowPage() {
     ) || null;
   };
   const hasEditableAssignedTask = tasks.some((task) => Boolean(getAssignedImplementationTask(task)));
+  const taskReviewRequired = functionalCapa && record?.implementation_task_review_required === true;
+  const getTaskSubmissions = (task: CapaTask) => approvalTasks
+    .filter(a => a.task_type === "capa_implementation_task" && a.capa_task_id === task.id)
+    .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")) || b.id.localeCompare(a.id));
+  const getTaskReview = (assignmentId?: string) => taskReviews.find(r => r.assignment_id === assignmentId);
+  const allTasksAccepted = tasks.length > 0 && tasks.every(task => {
+    const latest = getTaskSubmissions(task)[0];
+    return task.status === "complete" && latest && getTaskReview(latest.id)?.decision === "accepted";
+  });
+  const canReviewTask = (task: CapaTask) => {
+    const latest = getTaskSubmissions(task)[0];
+    return Boolean(taskReviewRequired && canEditRecord && normalizedRecordStatus === "implementation" &&
+      !record?.implemented_by && task.status === "complete" && latest &&
+      ["approved", "complete", "completed"].includes(latest.status || "") && latest.signed_by && !getTaskReview(latest.id));
+  };
+
   const effectivenessPlanLocked =
     !implementationApproved || effectivenessPlanApproved || !canEditRecord;
   const effectivenessVerificationLocked =
@@ -556,6 +579,8 @@ export default function EnterpriseCapaWorkflowPage() {
     }
 
     setApprovalTasks((data as CapaApprovalTask[]) || []);
+    const reviewResponse = await supabase.from("capa_implementation_task_reviews").select("*").eq("capa_id", id);
+    setTaskReviews(reviewResponse.error ? [] : (reviewResponse.data as CapaTaskReview[]) || []);
   };
 
   const fetchAuditHistory = async () => {
@@ -2223,9 +2248,22 @@ This approval becomes part of the official electronic quality record.`,
 
     const signatureMeaning = "I confirm this CAPA task was completed and completion evidence was reviewed.";
     if (!window.confirm(`Electronic Signature:\n\n${signatureMeaning}`)) return;
+    const files = taskReviewRequired ? taskEvidenceFiles[task.id] || [] : [];
+    if (files.some(file => file.size > 25 * 1024 * 1024)) {
+      alert("Each implementation attachment must be 25 MB or smaller."); return;
+    }
     setCompletingTaskId(task.id);
+    const attachments: TaskEvidenceFile[] = [];
+    let submitted = false;
     try {
       const now = new Date().toISOString();
+      for (const file of files) {
+        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+        const path = `${id}/${assignment.id}/${crypto.randomUUID()}-${safeName}`;
+        const uploaded = await supabase.storage.from("capa-task-evidence").upload(path, file, { upsert: false });
+        if (uploaded.error) throw uploaded.error;
+        attachments.push({ name: file.name, path, uploaded_at: now, uploaded_by: currentUserEmail });
+      }
       // Complete the central assignment; the existing database trigger syncs
       // the corresponding capa_tasks row. Do not edit the parent CAPA.
       const { data, error } = await supabase
@@ -2234,6 +2272,7 @@ This approval becomes part of the official electronic quality record.`,
           status: "completed",
           completion_comment: evidence,
           approver_comment: evidence,
+          ...(taskReviewRequired ? { task_attachments: attachments } : {}),
           signature_meaning: signatureMeaning,
           completed_by: currentUserEmail,
           completed_at: now,
@@ -2255,14 +2294,52 @@ This approval becomes part of the official electronic quality record.`,
         await Promise.all([fetchTasks(), fetchApprovalTasks()]);
         return;
       }
+      submitted = true;
+      if (taskReviewRequired && recordOwnerEmail) {
+        try {
+          await createNotification({ userEmail: recordOwnerEmail, title: "CAPA Implementation Task Ready for Review",
+            message: `Task "${task.task_title}" was submitted for your acceptance.`, notificationType: "capa_implementation_task_ready_for_review",
+            severity: "medium", relatedRecordId: id, relatedModule: "capa", relatedUrl: `/capa/${id}`, createdBy: currentUserEmail });
+        } catch (e) { console.warn("Task submission notification failed", e); }
+      }
       await addAuditLog("task_completed_signed", `CAPA task completed with electronic signature: ${task.task_title}`);
+      setTaskEvidenceFiles((prev) => ({ ...prev, [task.id]: [] }));
       setTaskEvidence((prev) => ({ ...prev, [task.id]: "" }));
       setTaskSignatureEmails((prev) => ({ ...prev, [task.id]: "" }));
       await Promise.all([fetchTasks(), fetchApprovalTasks(), fetchRecord()]);
-      alert("Task completed.");
+      alert(taskReviewRequired ? "Task submitted for CAPA Owner review." : "Task completed.");
+    } catch (error: any) {
+      alert(error?.message || "Unable to submit implementation evidence.");
     } finally {
+      if (!submitted && attachments.length) await supabase.storage.from("capa-task-evidence").remove(attachments.map(file => file.path));
       setCompletingTaskId("");
     }
+  };
+
+  const reviewImplementationTask = async (task: CapaTask, decision: "accepted" | "rejected", comment: string, email: string) => {
+    const assignment = getTaskSubmissions(task)[0];
+    if (!assignment || !canReviewTask(task) || reviewingTaskId) return;
+    if (normalizeEmail(email) !== currentUserEmail) { alert("Electronic signature email must match the logged-in user."); return; }
+    if (decision === "rejected" && !comment.trim()) { alert("Rejection rationale is required."); return; }
+    if (!window.confirm(decision === "accepted" ? "Electronically sign and accept this implementation task?" : "Electronically sign and return this task for correction?")) return;
+    setReviewingTaskId(task.id);
+    try {
+      const { data, error } = await supabase.rpc("qualisphere_review_capa_implementation_task", {
+        p_assignment_id: assignment.id, p_decision: decision, p_comment: comment, p_signature_email: email,
+      });
+      if (error) { alert(error.message); return; }
+      if (decision === "rejected") {
+        try {
+          await createNotification({ userEmail: assignment.assigned_to_email || "", title: "CAPA Implementation Task Returned",
+            message: `Task "${task.task_title}" was returned for correction: ${comment}`,
+            notificationType: "capa_implementation_task_returned", severity: "high", relatedRecordId: id, relatedModule: "capa",
+            relatedUrl: `/capa/${id}?implementationTaskId=${encodeURIComponent(String(data))}`, createdBy: currentUserEmail });
+        } catch (e) { console.warn("Task return notification failed", e); }
+      }
+      await Promise.all([fetchTasks(), fetchApprovalTasks(), fetchAuditHistory(), fetchRecord()]);
+      if (decision === "accepted") expandSection("implementationapproval");
+      alert(decision === "accepted" ? "Task accepted." : "Task returned to its owner for correction.");
+    } finally { setReviewingTaskId(""); }
   };
 
   const submitInitiationApproval = async () => {
@@ -2396,6 +2473,7 @@ This approval becomes part of the official electronic quality record.`,
   const submitImplementationApproval = async () => {
     if (!canEditRecord) return;
 
+    if (taskReviewRequired && !allTasksAccepted) return alert("All assigned implementation tasks must be accepted before formal Implementation Approval.");
     if (!record?.implemented_by) {
       return alert(
         "Implementation must be completed before it can be submitted for approval.",
@@ -2888,9 +2966,13 @@ This approval becomes part of the official electronic quality record.`,
       return alert("All assigned implementation tasks must be completed before Implementation can be marked complete.");
     }
 
-    if (!record?.implementation_details) {
+    if (taskReviewRequired && !allTasksAccepted) return alert("All implementation tasks must be accepted by the CAPA owner.");
+    if (!taskReviewRequired && !record?.implementation_details) {
       return alert("Implementation evidence is required.");
     }
+    const acceptedEvidence = taskReviewRequired ? tasks.map(task =>
+      `${task.task_title || "Implementation Task"} — ${task.completion_evidence || ""}`
+    ).join("\n\n") : "";
 
     await saveAll();
 
@@ -2901,6 +2983,7 @@ This approval becomes part of the official electronic quality record.`,
       .update({
         implemented_by: userEmail || "unknown",
         implemented_at: now,
+        ...(taskReviewRequired ? { implementation_details: acceptedEvidence, implementation_evidence: acceptedEvidence, implementation: acceptedEvidence } : {}),
         implementation_approval_status: "not_submitted",
         status: "implementation_review",
       })
@@ -5152,6 +5235,13 @@ This approval becomes part of the official electronic quality record.`,
                     task={task}
                     locked={implementationLocked}
                     canCompleteAssignedTask={Boolean(getAssignedImplementationTask(task))}
+                    reviewRequired={taskReviewRequired}
+                    submissions={getTaskSubmissions(task).map(assignment => ({ assignment, review: getTaskReview(assignment.id) }))}
+                    evidenceFiles={taskEvidenceFiles[task.id] || []}
+                    setEvidenceFiles={files => setTaskEvidenceFiles(prev => ({ ...prev, [task.id]: files }))}
+                    canReview={canReviewTask(task)}
+                    reviewing={reviewingTaskId === task.id}
+                    onReview={(decision, comment, email) => reviewImplementationTask(task, decision, comment, email)}
                     completionEmail={taskSignatureEmails[task.id] || ""}
                     setCompletionEmail={(value) => setTaskSignatureEmails((prev) => ({ ...prev, [task.id]: value }))}
                     completing={completingTaskId === task.id}
@@ -5170,6 +5260,7 @@ This approval becomes part of the official electronic quality record.`,
               )}
             </div>
 
+            {!taskReviewRequired ? <>
             <Field label="Implementation Evidence">
               <textarea
                 value={
@@ -5225,17 +5316,18 @@ This approval becomes part of the official electronic quality record.`,
               ) : null}
             </Field>
 
-            <button
+            </> : <p style={helperTextStyle}>All task evidence is recorded in the individual task cards. Every task must be accepted before formal implementation approval.</p>}
+            {!taskReviewRequired && <button
               onClick={markImplemented}
               disabled={implementationLocked}
               style={buttonDisabledStyle(implementationLocked)}
             >
               Mark Implementation Complete
-            </button>
+            </button>}
 
             {record.implemented_by ? (
               <p style={{ color: "#15803d", fontWeight: 700 }}>
-                Implemented by {record.implemented_by} at{" "}
+                {taskReviewRequired ? "All implementation tasks accepted by" : "Implemented by"} {record.implemented_by} at{" "}
                 {record.implemented_at || "N/A"}
               </p>
             ) : null}
@@ -5926,8 +6018,8 @@ This approval becomes part of the official electronic quality record.`,
             </WorkflowCard>
           ) : null}
 
-          <section style={workflowCardStyle}>
-            <h2 style={{ marginTop: 0 }}>Activity History</h2>
+          <details style={workflowCardStyle}>
+            <summary style={{ cursor: "pointer", fontSize: "20px", fontWeight: 700, marginBottom: "10px" }}>Activity History ({auditHistory.length})</summary>
             <p style={{ marginTop: 0, color: "#64748b" }}>
               Read-only chronological history of governed CAPA workflow activity.
             </p>
@@ -5981,7 +6073,7 @@ This approval becomes part of the official electronic quality record.`,
                 ))}
               </div>
             )}
-          </section>
+          </details>
 
           <section style={workflowCardStyle}>
             <h2 style={{ marginTop: 0 }}>
@@ -6633,6 +6725,13 @@ function TaskCard({
   onComplete,
   canManagePlanning = false,
   canCompleteAssignedTask = false,
+  reviewRequired = false,
+  submissions = [],
+  evidenceFiles = [],
+  setEvidenceFiles,
+  canReview = false,
+  reviewing = false,
+  onReview,
   completionEmail = "",
   setCompletionEmail,
   completing = false,
@@ -6656,6 +6755,13 @@ function TaskCard({
   onComplete: () => void;
   canManagePlanning?: boolean;
   canCompleteAssignedTask?: boolean;
+  reviewRequired?: boolean;
+  submissions?: { assignment: CapaApprovalTask; review?: CapaTaskReview }[];
+  evidenceFiles?: File[];
+  setEvidenceFiles?: (files: File[]) => void;
+  canReview?: boolean;
+  reviewing?: boolean;
+  onReview?: (decision: "accepted" | "rejected", comment: string, email: string) => void;
   completionEmail?: string;
   setCompletionEmail?: (value: string) => void;
   completing?: boolean;
@@ -6680,6 +6786,10 @@ function TaskCard({
   onDelete?: () => void;
 }) {
   const complete = ["complete", "completed"].includes(String(task.status || "").toLowerCase());
+  const [reviewComment, setReviewComment] = useState("");
+  const [reviewEmail, setReviewEmail] = useState("");
+  const currentReview = submissions[0]?.review;
+  const reviewStatus = currentReview?.decision === "accepted" ? "Accepted" : complete ? "Awaiting CAPA owner review" : submissions.some(s => s.review?.decision === "rejected") ? "Returned for correction" : task.status;
 
   return (
     <div
@@ -6807,9 +6917,9 @@ function TaskCard({
         <SummaryCard label="Due Date" value={task.due_date} />
         <SummaryCard
           label="Status"
-          value={isOverdue && !complete ? "overdue" : task.status}
+          value={reviewRequired ? reviewStatus : isOverdue && !complete ? "overdue" : task.status}
         />
-        <SummaryCard label="Completed By" value={task.completed_by} />
+        <SummaryCard label="Completed By" value={complete ? task.completed_by : null} />
       </div>
 
       {complete ? (
@@ -6835,6 +6945,11 @@ function TaskCard({
               placeholder="Describe the completed implementation work and supporting evidence."
               style={textareaStyle(completing)} />
           </Field>
+          {reviewRequired && <Field label="Implementation Evidence Attachments (Optional)">
+            <input type="file" multiple disabled={completing} onChange={event => setEvidenceFiles?.(Array.from(event.target.files || []))} style={inputStyle(completing)} />
+            <div style={helperTextStyle}>Maximum 25 MB per file. Attach evidence specific to this task.</div>
+            {evidenceFiles.map((file, index) => <div key={index}>{file.name}</div>)}
+          </Field>}
           <Field label="Re-enter Your Email for E-Signature">
             <input type="email" value={completionEmail}
               onChange={(event) => setCompletionEmail?.(event.target.value)}
@@ -6842,7 +6957,7 @@ function TaskCard({
           </Field>
           <button type="button" onClick={onComplete} disabled={completing}
             style={buttonDisabledStyle(completing)}>
-            {completing ? "Completing..." : "Complete Task"}
+            {completing ? "Submitting..." : reviewRequired ? "Submit Completed Task for Review" : "Complete Task"}
           </button>
         </div>
       ) : (
@@ -6852,6 +6967,35 @@ function TaskCard({
             : "This task will be routed to the assignee's work queue when Start Implementation is confirmed."}
         </p>
       )}
+      {reviewRequired && submissions.filter(s => ["approved","complete","completed"].includes(s.assignment.status || "")).map(({ assignment, review }) => (
+        <div key={assignment.id} style={{ ...evidenceBoxStyle, marginTop: "10px" }}>
+          <strong>{review ? (review.decision === "accepted" ? "Accepted" : "Rejected — returned for correction") : "Submitted for owner review"}</strong>
+          <p>{assignment.completion_comment || assignment.approver_comment || "No completion comment"}</p>
+          <p style={subtleText}>Signed by {assignment.signed_by} on {formatCapaApprovalDateTime(assignment.signed_at)}</p>
+          {(Array.isArray(assignment.task_attachments) ? assignment.task_attachments : []).map(file => (
+            <button type="button" key={file.path} style={secondaryButtonStyle} onClick={async () => {
+              const result = await supabase.storage.from("capa-task-evidence").download(file.path);
+              if (result.error) { alert(result.error.message); return; }
+              const url = URL.createObjectURL(result.data);
+              const link = document.createElement("a"); link.href = url; link.download = file.name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }}>Download {file.name}</button>
+          ))}
+          {review && <p>{review.decision === "accepted" ? "Accepted" : "Rejected"} by {review.reviewed_by} on {formatCapaApprovalDateTime(review.reviewed_at)}. {review.review_comment}</p>}
+        </div>
+      ))}
+      {canReview && <div style={{ ...evidenceBoxStyle, marginTop: "14px" }}>
+        <strong>CAPA Owner Review</strong>
+        <Field label="Review Comment (required to reject)">
+          <textarea value={reviewComment} onChange={event => setReviewComment(event.target.value)} disabled={reviewing} rows={3} style={textareaStyle(reviewing)} />
+        </Field>
+        <Field label="Re-enter Your Email for E-Signature">
+          <input type="email" value={reviewEmail} onChange={event => setReviewEmail(event.target.value)} disabled={reviewing} style={inputStyle(reviewing)} />
+        </Field>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          <button type="button" disabled={reviewing} onClick={() => onReview?.("accepted", reviewComment, reviewEmail)} style={buttonDisabledStyle(reviewing)}>Accept Task</button>
+          <button type="button" disabled={reviewing} onClick={() => onReview?.("rejected", reviewComment, reviewEmail)} style={dangerButtonStyle}>Reject Task</button>
+        </div>
+      </div>}
         </>
       )}
     </div>
