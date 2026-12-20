@@ -72,6 +72,7 @@ type EvidenceAttachment = {
 
 type CapaApprovalTask = {
   id: string;
+  capa_task_id: string | null;
   entity_type: string | null;
   entity_id: string | null;
   task_type: string | null;
@@ -133,6 +134,10 @@ export default function EnterpriseCapaWorkflowPage() {
   const [userRole, setUserRole] = useState("");
   const [userSecurityRoles, setUserSecurityRoles] = useState<string[]>([]);
   const [capaRolesLoaded, setCapaRolesLoaded] = useState(false);
+  const [focusedImplementationTaskId, setFocusedImplementationTaskId] = useState("");
+  const [taskContextReady, setTaskContextReady] = useState(false);
+  const [taskSignatureEmails, setTaskSignatureEmails] = useState<Record<string, string>>({});
+  const [completingTaskId, setCompletingTaskId] = useState("");
 
   const [activeSection, setActiveSection] = useState("initiation");
   const [expandedSections, setExpandedSections] = useState<string[]>([
@@ -212,7 +217,7 @@ export default function EnterpriseCapaWorkflowPage() {
 
   const functionalCapa = userSecurityRoles.includes("capa_permission_enforced");
   const isRecordOwner =
-    capaRolesLoaded && (!functionalCapa || userSecurityRoles.includes("capa_owner")) &&
+    taskContextReady && !focusedImplementationTaskId && capaRolesLoaded && (!functionalCapa || userSecurityRoles.includes("capa_owner")) &&
     Boolean(currentUserEmail) &&
     Boolean(recordOwnerEmail) &&
     currentUserEmail === recordOwnerEmail;
@@ -314,6 +319,23 @@ export default function EnterpriseCapaWorkflowPage() {
     !implementationTaskExecutionStarted ||
     Boolean(record?.implemented_by) ||
     !canEditRecord;
+  // Task execution is independent of parent CAPA ownership. It is scoped to
+  // one pending central assignment, after the approved action plan is started.
+  const getAssignedImplementationTask = (task: CapaTask) => {
+    if (!taskContextReady || !capaRolesLoaded || !currentUserEmail || isLocked ||
+        !actionPlanApproved || !implementationTaskExecutionStarted ||
+        normalizedRecordStatus !== "implementation" || record?.implemented_by ||
+        (functionalCapa && !userSecurityRoles.includes("capa_task_owner")) ||
+        !["open", "in_progress", "blocked", "pending_review"].includes(String(task.status || "").toLowerCase()) ||
+        normalizeEmail(task.owner_email || task.owner) !== currentUserEmail) return null;
+    return activeImplementationQueueTasks.find((assignment) =>
+      assignment.capa_task_id === task.id &&
+      assignment.status === "pending" &&
+      normalizeEmail(assignment.assigned_to_email) === currentUserEmail &&
+      (!focusedImplementationTaskId || assignment.id === focusedImplementationTaskId)
+    ) || null;
+  };
+  const hasEditableAssignedTask = tasks.some((task) => Boolean(getAssignedImplementationTask(task)));
   const effectivenessPlanLocked =
     !implementationApproved || effectivenessPlanApproved || !canEditRecord;
   const effectivenessVerificationLocked =
@@ -333,9 +355,9 @@ export default function EnterpriseCapaWorkflowPage() {
         normalizedUserRole === role || normalizedSecurityRoles.includes(role),
     );
 
-  const canApprove = capaRolesLoaded && hasSecurityRole("approver", "vp_quality");
+  const canApprove = taskContextReady && !focusedImplementationTaskId && capaRolesLoaded && hasSecurityRole("approver", "vp_quality");
 
-  const canAdministrativelyReassign = capaRolesLoaded && hasSecurityRole(
+  const canAdministrativelyReassign = taskContextReady && !focusedImplementationTaskId && capaRolesLoaded && hasSecurityRole(
     "admin",
     "administrator",
     "coordinator",
@@ -345,7 +367,7 @@ export default function EnterpriseCapaWorkflowPage() {
   );
 
   const canReturnCapaWorkflow =
-    capaRolesLoaded && !isLocked &&
+    taskContextReady && !focusedImplementationTaskId && capaRolesLoaded && !isLocked &&
     investigationApproved &&
     hasSecurityRole("capa_administrator", "capa_coordinator", "vp_quality");
 
@@ -582,6 +604,13 @@ export default function EnterpriseCapaWorkflowPage() {
 
   useEffect(() => {
     if (id) {
+      const taskId = new URLSearchParams(window.location.search).get("implementationTaskId") || "";
+      setFocusedImplementationTaskId(taskId);
+      setTaskContextReady(true);
+      if (taskId) {
+        setActiveSection("implementation");
+        setExpandedSections(["implementation"]);
+      }
       fetchUserRole();
       fetchRecord();
       fetchTasks();
@@ -2094,7 +2123,7 @@ This approval becomes part of the official electronic quality record.`,
         relatedRecordId: id,
         relatedModule: "capa",
         relatedUrl: centralTask?.id
-          ? `/my-approval-tasks?capaTaskId=${encodeURIComponent(centralTask.id)}`
+          ? `/capa/${id}?implementationTaskId=${encodeURIComponent(centralTask.id)}`
           : "/my-approval-tasks",
         createdBy: userEmail,
         deduplicationKey: `CAPA_IMPLEMENTATION_STARTED_${id}_${task.id}_${taskOwnerEmail}`,
@@ -2104,7 +2133,7 @@ This approval becomes part of the official electronic quality record.`,
         await supabase.from("notification_queue").insert({
           recipient_email: taskOwnerEmail,
           subject: `CAPA implementation started: ${record?.capa_number || "CAPA"}`,
-          body: `Implementation has started for ${record?.capa_number || "this CAPA"}. Please complete your assigned task in My Approval Tasks.`,
+          body: `Implementation has started for ${record?.capa_number || "this CAPA"}. Open your assigned implementation task from My Workspace to complete it within the CAPA.`,
           entity_type: "capa",
           entity_id: id,
           task_id: centralTask.id,
@@ -2175,54 +2204,65 @@ This approval becomes part of the official electronic quality record.`,
   };
 
   const completeTask = async (task: CapaTask) => {
-    if (isLocked || implementationLocked) {
-      alert("CAPA task execution is locked until the action plan is approved.");
+    const assignment = getAssignedImplementationTask(task);
+    if (!assignment || completingTaskId) {
+      alert("Only the assigned employee with CAPA task completion permission can complete this pending implementation task.");
       return;
     }
 
-    const evidence = taskEvidence[task.id] || task.completion_evidence || "";
-
-    if (!evidence.trim()) {
+    const evidence = (taskEvidence[task.id] || "").trim();
+    if (!evidence) {
       alert("Completion evidence is required before task completion.");
       return;
     }
 
-    const confirmed = window.confirm(
-      "Electronic Signature:\n\nI confirm this CAPA task was completed and completion evidence was reviewed.",
-    );
-
-    if (!confirmed) return;
-
-    const signatureMeaning =
-      "I confirm this CAPA task was completed and completion evidence was reviewed.";
-
-    const { error } = await supabase
-      .from("capa_tasks")
-      .update({
-        status: "complete",
-        completion_evidence: evidence,
-        completed_by: userEmail || "unknown",
-        completed_at: new Date().toISOString(),
-        signature_meaning: signatureMeaning,
-      })
-      .eq("id", task.id);
-
-    if (error) {
-      alert(error.message);
+    if (normalizeEmail(taskSignatureEmails[task.id]) !== currentUserEmail) {
+      alert("Electronic signature email must match the logged-in user.");
       return;
     }
 
-    await addAuditLog(
-      "task_completed_signed",
-      `CAPA task completed with electronic signature: ${task.task_title}`,
-    );
+    const signatureMeaning = "I confirm this CAPA task was completed and completion evidence was reviewed.";
+    if (!window.confirm(`Electronic Signature:\n\n${signatureMeaning}`)) return;
+    setCompletingTaskId(task.id);
+    try {
+      const now = new Date().toISOString();
+      // Complete the central assignment; the existing database trigger syncs
+      // the corresponding capa_tasks row. Do not edit the parent CAPA.
+      const { data, error } = await supabase
+        .from("approval_tasks")
+        .update({
+          status: "completed",
+          completion_comment: evidence,
+          approver_comment: evidence,
+          signature_meaning: signatureMeaning,
+          completed_by: currentUserEmail,
+          completed_at: now,
+          signed_by: currentUserEmail,
+          signed_at: now,
+        })
+        .eq("id", assignment.id)
+        .eq("entity_type", "capa")
+        .eq("entity_id", id)
+        .eq("capa_task_id", task.id)
+        .eq("task_type", "capa_implementation_task")
+        .eq("assigned_to_email", currentUserEmail)
+        .eq("status", "pending")
+        .select("id");
 
-    setTaskEvidence((prev) => ({
-      ...prev,
-      [task.id]: "",
-    }));
-
-    fetchTasks();
+      if (error) { alert(error.message); return; }
+      if (!data || data.length !== 1) {
+        alert("The task was not completed. Its assignment or permission may have changed.");
+        await Promise.all([fetchTasks(), fetchApprovalTasks()]);
+        return;
+      }
+      await addAuditLog("task_completed_signed", `CAPA task completed with electronic signature: ${task.task_title}`);
+      setTaskEvidence((prev) => ({ ...prev, [task.id]: "" }));
+      setTaskSignatureEmails((prev) => ({ ...prev, [task.id]: "" }));
+      await Promise.all([fetchTasks(), fetchApprovalTasks(), fetchRecord()]);
+      alert("Task completed.");
+    } finally {
+      setCompletingTaskId("");
+    }
   };
 
   const submitInitiationApproval = async () => {
@@ -3637,9 +3677,9 @@ This approval becomes part of the official electronic quality record.`,
 
       {readOnlyForNonOwner ? (
         <section style={readOnlyBannerStyle}>
-          👁️ READ ONLY — You are not the CAPA owner. You may review the record,
-          but edits must be performed by the CAPA owner or through a controlled
-          workflow return.
+          {hasEditableAssignedTask
+            ? "CAPA record is read-only. You may complete your assigned implementation task below."
+            : "READ ONLY — CAPA record edits must be performed by the authorized CAPA owner or through a controlled workflow return."}
         </section>
       ) : null}
 
@@ -5052,11 +5092,11 @@ This approval becomes part of the official electronic quality record.`,
             sectionKey="implementation"
             title="6. Implementation"
             subtitle="Execute the approved action plan and complete assigned implementation tasks with evidence."
-            locked={implementationLocked}
+            locked={implementationLocked && !hasEditableAssignedTask}
             expanded={expandedSections.includes("implementation")}
             onToggle={() => toggleSection("implementation")}
           >
-            {implementationLocked && !isLocked ? (
+            {implementationLocked && !hasEditableAssignedTask && !isLocked ? (
               <p style={subtleText}>
                 {record?.implemented_by
                   ? "Implementation is complete and locked. Use controlled workflow return if revision is required."
@@ -5111,6 +5151,10 @@ This approval becomes part of the official electronic quality record.`,
                     key={`implementation-${task.id}`}
                     task={task}
                     locked={implementationLocked}
+                    canCompleteAssignedTask={Boolean(getAssignedImplementationTask(task))}
+                    completionEmail={taskSignatureEmails[task.id] || ""}
+                    setCompletionEmail={(value) => setTaskSignatureEmails((prev) => ({ ...prev, [task.id]: value }))}
+                    completing={completingTaskId === task.id}
                     routed={implementationTaskExecutionStarted}
                     evidence={taskEvidence[task.id] || ""}
                     setEvidence={(value) =>
@@ -6588,6 +6632,10 @@ function TaskCard({
   onPendingReview,
   onComplete,
   canManagePlanning = false,
+  canCompleteAssignedTask = false,
+  completionEmail = "",
+  setCompletionEmail,
+  completing = false,
   editing = false,
   editingTask = null,
   setEditingTask,
@@ -6607,6 +6655,10 @@ function TaskCard({
   onPendingReview: () => void;
   onComplete: () => void;
   canManagePlanning?: boolean;
+  canCompleteAssignedTask?: boolean;
+  completionEmail?: string;
+  setCompletionEmail?: (value: string) => void;
+  completing?: boolean;
   editing?: boolean;
   editingTask?: {
     task_type: string;
@@ -6774,11 +6826,30 @@ function TaskCard({
             Evidence: {task.completion_evidence || "N/A"}
           </p>
         </div>
+      ) : canCompleteAssignedTask ? (
+        <div style={{ marginTop: "14px" }}>
+          <Field label="Completion Evidence">
+            <textarea value={evidence}
+              onChange={(event) => setEvidence(event.target.value)}
+              rows={4} disabled={completing}
+              placeholder="Describe the completed implementation work and supporting evidence."
+              style={textareaStyle(completing)} />
+          </Field>
+          <Field label="Re-enter Your Email for E-Signature">
+            <input type="email" value={completionEmail}
+              onChange={(event) => setCompletionEmail?.(event.target.value)}
+              disabled={completing} style={inputStyle(completing)} />
+          </Field>
+          <button type="button" onClick={onComplete} disabled={completing}
+            style={buttonDisabledStyle(completing)}>
+            {completing ? "Completing..." : "Complete Task"}
+          </button>
+        </div>
       ) : (
         <p style={{ ...subtleText, marginTop: "12px", marginBottom: 0 }}>
           {routed
-            ? "This task is routed to the assignee's My Tasks work queue for execution."
-            : "This task will be routed to the assignee's My Tasks work queue when Start Implementation is confirmed."}
+            ? "Only the assigned, authorized task owner can complete this task from their CAPA work item."
+            : "This task will be routed to the assignee's work queue when Start Implementation is confirmed."}
         </p>
       )}
         </>
