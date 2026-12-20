@@ -2093,7 +2093,9 @@ This approval becomes part of the official electronic quality record.`,
         severity: "medium",
         relatedRecordId: id,
         relatedModule: "capa",
-        relatedUrl: "/my-approval-tasks",
+        relatedUrl: centralTask?.id
+          ? `/my-approval-tasks?capaTaskId=${encodeURIComponent(centralTask.id)}`
+          : "/my-approval-tasks",
         createdBy: userEmail,
         deduplicationKey: `CAPA_IMPLEMENTATION_STARTED_${id}_${task.id}_${taskOwnerEmail}`,
       });
