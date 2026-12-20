@@ -1,7 +1,7 @@
 -- Controlled Documents: functional permission foundation; no enforcement or workflow changes.
 begin;
 insert into public.functional_permissions(code,module_code,label) values
- ('document.view','controlled_documents','View document change records'),
+ ('document.view','controlled_documents','View controlled documents and document change records'),
  ('document.create','controlled_documents','Initiate document changes'),
  ('document.own','controlled_documents','Manage assigned documents and DCIs'),
  ('document.collaborate','controlled_documents','Complete assigned document collaboration'),
@@ -11,6 +11,7 @@ insert into public.functional_permissions(code,module_code,label) values
 on conflict (code) do nothing;
 
 insert into public.security_roles(code,label,category,description,is_assignable,is_active,is_system_role) values
+ ('document_control_viewer','Document Viewer','Document Control','Read-only access to controlled documents and document change records.',true,true,true),
  ('document_control_initiator','Document Control Initiator','Document Control','Initiate and own document change packages.',true,true,true),
  ('document_control_owner','Document Control Owner','Document Control','Manage assigned documents and document change packages.',true,true,true),
  ('document_control_collaborator','Document Control Collaborator','Document Control','Complete assigned document collaboration and impact assessment.',true,true,true),
@@ -21,6 +22,7 @@ on conflict (code) do nothing;
 -- approver remain separate, with no implicit grant to module administrators.
 create temporary table document_preset_permissions(role_code text,permission_code text,primary key(role_code,permission_code)) on commit drop;
 insert into document_preset_permissions values
+ ('document_control_viewer','document.view'),
  ('document_control_initiator','document.view'),('document_control_initiator','document.create'),('document_control_initiator','document.own'),
  ('document_control_owner','document.view'),('document_control_owner','document.own'),
  ('document_control_collaborator','document.view'),('document_control_collaborator','document.collaborate'),
