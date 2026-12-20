@@ -213,7 +213,23 @@ export default function CapaApprovalReviewPage() {
       .eq("capa_id", id)
       .order("sequence_order", { ascending: true });
 
-    setCapaTasks(tasksData || []);
+    // Include the latest accepted signed task submission and its private files
+    // in the existing formal review package.
+    let reviewRows: any[] = [];
+    let submissionRows: any[] = [];
+    if (capaData.implementation_task_review_required) {
+      const [submissions, reviews] = await Promise.all([
+        supabase.from("approval_tasks").select("id,capa_task_id,status,task_attachments,created_at").eq("entity_type", "capa").eq("entity_id", id).eq("task_type", "capa_implementation_task").order("created_at", { ascending: false }).order("id", { ascending: false }),
+        supabase.from("capa_implementation_task_reviews").select("*").eq("capa_id", id),
+      ]);
+      submissionRows = submissions.data || [];
+      reviewRows = reviews.data || [];
+    }
+    setCapaTasks((tasksData || []).map((item: any) => {
+      const latest = submissionRows.find(row => row.capa_task_id === item.id);
+      const accepted = reviewRows.find(row => row.assignment_id === latest?.id && row.decision === "accepted");
+      return { ...item, accepted_review: accepted, accepted_files: accepted && Array.isArray(latest?.task_attachments) ? latest.task_attachments : [] };
+    }));
     setLoading(false);
   };
 
@@ -787,6 +803,15 @@ function TaskCompletionCards({ tasks }: { tasks: any[] }) {
                   <strong>Evidence:</strong>{" "}
                   <InlineEvidenceAttachments value={task.completion_evidence} />
                 </div>
+                {task.accepted_review && <p>Accepted by {task.accepted_review.reviewed_by} on {formatDate(task.accepted_review.reviewed_at)}. {task.accepted_review.review_comment}</p>}
+                {(task.accepted_files || []).map((file: any) => (
+                  <button type="button" key={file.path} onClick={async () => {
+                    const result = await supabase.storage.from("capa-task-evidence").download(file.path);
+                    if (result.error) { alert(result.error.message); return; }
+                    const url = URL.createObjectURL(result.data);
+                    const link = document.createElement("a"); link.href = url; link.download = file.name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+                  }}>Download {file.name}</button>
+                ))}
               </div>
             </div>
           ))}
