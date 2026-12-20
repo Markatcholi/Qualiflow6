@@ -1231,7 +1231,7 @@ function getTaskUrl(task: any) {
   }
   if (task.entity_type === "ncmr") return `/ncmrs/${task.entity_id}`;
   // Implementation owners execute their assigned task, not edit the parent CAPA.
-  if (task.entity_type === "capa" && task.task_type === "capa_implementation_task") return `/my-approval-tasks?capaTaskId=${encodeURIComponent(task.id)}`;
+  if (task.entity_type === "capa" && task.task_type === "capa_implementation_task") return `/capa/${task.entity_id}?implementationTaskId=${encodeURIComponent(task.id)}`;
   if (task.entity_type === "capa") return `/capa/${task.entity_id}`;
   if (task.entity_type === "change_control") return `/change-control/${task.entity_id}`;
   if (task.entity_type === "document" && String(task.task_type || "").trim().toLowerCase() === "document_post_approval") return `/documents/${task.entity_id}/implementation?taskId=${task.id}`;
