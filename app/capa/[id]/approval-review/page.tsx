@@ -698,6 +698,10 @@ function ActionPlanSection({ record }: { record: any }) {
   );
 }
 
+function verificationDisplay(value: string | null | undefined) {
+  return value === "yes" ? "Yes" : value === "no" ? "No" : value === "not_applicable" ? "N/A" : "Not verified";
+}
+
 function ImplementationSection({ record, tasks }: { record: any; tasks: any[] }) {
   const implementationAttachments = record.implementation_evidence_file_url
     ? [
@@ -713,15 +717,26 @@ function ImplementationSection({ record, tasks }: { record: any; tasks: any[] })
 
   return (
     <ReviewSection title="6. Implementation">
-      <ReadOnlyGrid
+      {!record.implementation_verification_required && <ReadOnlyGrid
         rows={[
           ["Procedure Updated", record.procedure_updated],
           ["Training Required", record.training_required],
           ["Validation Required", record.validation_required],
         ]}
-      />
+      />}
 
       <TaskCompletionCards tasks={tasks} />
+
+      {record.implementation_verification_required && (
+        <div style={{ marginTop: "16px" }}>
+          <h3>Implementation Verification — CAPA Owner</h3>
+          <ReadOnlyGrid rows={[
+            ["Required procedure updates completed", verificationDisplay(record.implementation_procedure_verified)],
+            ["Required training completed", verificationDisplay(record.implementation_training_verified)],
+            ["Required validation completed", verificationDisplay(record.implementation_validation_verified)],
+          ]} />
+        </div>
+      )}
 
       <div style={ownerMirrorFieldStyle}>
         <div style={fieldLabelStyle}>Implementation Evidence</div>
