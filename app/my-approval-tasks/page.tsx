@@ -656,8 +656,8 @@ export default function MyApprovalTasksPage() {
                   ) : auditFindingTask && task.parent_audit_id ? (
                     <Link href={`/audits/${task.parent_audit_id}/findings/${task.entity_id}/task?taskId=${task.id}`} style={primaryLinkStyle}>Open Audit Finding</Link>
                   ) : capaImplementation ? (
-                    <a href={`/capa/${task.entity_id}`} style={primaryLinkStyle}>
-                      View CAPA {getRecordDisplay(task)}
+                    <a href={`/capa/${task.entity_id}?implementationTaskId=${encodeURIComponent(task.id)}`} style={primaryLinkStyle}>
+                      Open CAPA Task — {getRecordDisplay(task)}
                     </a>
                   ) : capaApproval ? (
                     <a href={getCapaReviewUrl(task)} style={primaryLinkStyle}>
@@ -697,6 +697,8 @@ export default function MyApprovalTasksPage() {
                       <button onClick={() => signTask(task, "rejected")}>Reject Audit Closure</button>
                     </div>
                   </>
+                ) : capaImplementation ? (
+                  task.status !== "pending" ? <CompletedTaskDetails task={task} /> : null
                 ) : !centralizedApproval && !ownedCapaWork ? (
                   <>
                     <div style={{ marginTop: "14px", marginBottom: "12px" }}>
