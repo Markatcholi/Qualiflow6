@@ -7,6 +7,7 @@ import { supabase } from "../../lib/supabaseClient";
 export default function MyApprovalTasksPage() {
   const [userEmail, setUserEmail] = useState("");
   const [tasks, setTasks] = useState<any[]>([]);
+  const [focusedCapaTaskId, setFocusedCapaTaskId] = useState("");
   const [signatureEmail, setSignatureEmail] = useState("");
   const [approverCommentByTask, setApproverCommentByTask] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -17,6 +18,8 @@ export default function MyApprovalTasksPage() {
 
   const fetchTasks = async () => {
     setLoading(true);
+    const requestedCapaTaskId = new URLSearchParams(window.location.search).get("capaTaskId") || "";
+    setFocusedCapaTaskId(requestedCapaTaskId);
 
     const { data: userData } = await supabase.auth.getUser();
     const email = userData?.user?.email || "";
@@ -109,11 +112,12 @@ export default function MyApprovalTasksPage() {
 
     const ownedAuditItems = ownedAuditData.map((audit:any) => ({ ...audit, workspace_item_type:"owned_audit" }));
 
-    setTasks(
-      [...assignedTaskItems, ...ownedCapaItems, ...ownedAuditItems].sort((a: any, b: any) =>
-        String(a.created_at || "").localeCompare(String(b.created_at || ""))
-      )
-    );
+    const visibleTasks = requestedCapaTaskId
+      ? assignedTaskItems.filter((task: any) => task.id === requestedCapaTaskId && task.entity_type === "capa" && task.task_type === "capa_implementation_task")
+      : [...assignedTaskItems, ...ownedCapaItems, ...ownedAuditItems];
+    setTasks(visibleTasks.sort((a: any, b: any) =>
+      String(a.created_at || "").localeCompare(String(b.created_at || ""))
+    ));
 
     const { data: usersData } = await supabase
       .from("user_roles")
@@ -467,6 +471,11 @@ export default function MyApprovalTasksPage() {
   };
 
   const completeExecutionTask = async (task: any) => {
+    const isCapaImplementation = task.entity_type === "capa" && task.task_type === "capa_implementation_task";
+    if (isCapaImplementation && (task.status !== "pending" || String(task.assigned_to_email || "").toLowerCase() !== userEmail.toLowerCase())) {
+      alert("Only the assigned CAPA task owner may complete this pending task.");
+      return;
+    }
     if (!signatureEmail) {
       alert("Please enter your email for electronic signature.");
       return;
@@ -493,7 +502,7 @@ export default function MyApprovalTasksPage() {
     const now = new Date().toISOString();
     const signatureMeaning = `I confirm this ${task.task_type} has been completed.`;
 
-    const { error } = await supabase
+    const completionQuery = supabase
       .from("approval_tasks")
       .update({
         status: "completed",
@@ -507,8 +516,17 @@ export default function MyApprovalTasksPage() {
       })
       .eq("id", task.id);
 
-    if (error) {
-      alert(error.message);
+    // Require a pending, still-assigned row for CAPA, and check that it actually updated.
+    const completionResult = isCapaImplementation
+      ? await completionQuery.eq("status", "pending").eq("assigned_to_email", userEmail.toLowerCase()).select("id")
+      : await completionQuery;
+    if (completionResult.error) {
+      alert(completionResult.error.message);
+      return;
+    }
+    if (isCapaImplementation && (!Array.isArray(completionResult.data) || completionResult.data.length !== 1)) {
+      alert("The CAPA task was not completed. It may have been reassigned or your permission changed.");
+      fetchTasks();
       return;
     }
 
@@ -539,7 +557,8 @@ export default function MyApprovalTasksPage() {
       <header style={headerStyle}>
         <div>
           <div style={eyebrowStyle}>QUALISPHERE WORK QUEUE</div>
-          <h1 style={{ margin: "4px 0" }}>My Tasks</h1>
+          <h1 style={{ margin: "4px 0" }}>{focusedCapaTaskId ? "CAPA Implementation Task" : "My Tasks"}</h1>
+          {focusedCapaTaskId && <Link href="/workspace" style={primaryLinkStyle}>Back to My Workspace</Link>}
           <p style={{ margin: 0, color: "#4b5563" }}>
             Logged in as <strong>{userEmail || "none"}</strong>
           </p>
@@ -556,11 +575,12 @@ export default function MyApprovalTasksPage() {
       </div>
 
       {tasks.length === 0 ? (
-        <section style={emptyStateStyle}>No tasks assigned to you.</section>
+        <section style={emptyStateStyle}>{focusedCapaTaskId ? "This CAPA task is not assigned to you or you do not have permission to complete it." : "No tasks assigned to you."}</section>
       ) : (
         <div style={{ display: "grid", gap: "12px" }}>
           {tasks.map((task) => {
             const capaApproval = isCapaApprovalTask(task);
+            const capaImplementation = task.entity_type === "capa" && task.task_type === "capa_implementation_task";
             const ncmrMrbApproval = isNcmrMrbApprovalTask(task);
             const managementReviewApproval = isManagementReviewApprovalTask(task);
             const changeControlApproval = isChangeControlApprovalTask(task);
@@ -635,6 +655,10 @@ export default function MyApprovalTasksPage() {
                     </div>
                   ) : auditFindingTask && task.parent_audit_id ? (
                     <Link href={`/audits/${task.parent_audit_id}/findings/${task.entity_id}/task?taskId=${task.id}`} style={primaryLinkStyle}>Open Audit Finding</Link>
+                  ) : capaImplementation ? (
+                    <a href={`/capa/${task.entity_id}`} style={primaryLinkStyle}>
+                      View CAPA {getRecordDisplay(task)}
+                    </a>
                   ) : capaApproval ? (
                     <a href={getCapaReviewUrl(task)} style={primaryLinkStyle}>
                       Open CAPA Review Package
@@ -687,7 +711,7 @@ export default function MyApprovalTasksPage() {
 
                     <div style={{ marginTop: "10px", marginBottom: "12px" }}>
                       <label style={labelStyle}>
-                        {task.task_type === "correction_task" ||
+                        {capaImplementation || task.task_type === "correction_task" ||
                         task.task_type === "rework_task" ||
                         task.task_type === "investigation_collaboration"
                           ? "Completion Comment"
@@ -697,14 +721,14 @@ export default function MyApprovalTasksPage() {
                         value={approverCommentByTask[task.id] ?? task.approver_comment ?? ""}
                         onChange={(e) => updateApproverComment(task.id, e.target.value)}
                         disabled={task.status !== "pending"}
-                        placeholder="Add approval comment or rejection rationale. Required if rejecting."
+                        placeholder={capaImplementation ? "Describe the completed implementation work and supporting evidence." : "Add approval comment or rejection rationale. Required if rejecting."}
                         rows={4}
                         style={textareaStyle}
                       />
                     </div>
 
                     {task.status === "pending" ? (
-                      task.task_type === "correction_task" ||
+                      capaImplementation || task.task_type === "correction_task" ||
                       task.task_type === "rework_task" ||
                       task.task_type === "investigation_collaboration" ? (
                         <div style={buttonRowStyle}>
