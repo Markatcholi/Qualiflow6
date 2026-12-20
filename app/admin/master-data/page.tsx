@@ -1299,7 +1299,7 @@ export default function MasterDataPage() {
                           <p style={{ color: "#4b5563", margin: "0 0 8px" }}>Select the functions this role is authorized to perform.</p>
                           {Array.from(new Set(visibleFunctionalCatalog.map(p => p.module_code))).sort().map(moduleCode => (
                             <details key={moduleCode} open style={{border:"1px solid #e5e7eb",borderRadius:6,padding:8,marginBottom:8}}>
-                              <summary style={{cursor:"pointer",fontWeight:600,marginBottom:8}}>{moduleCode === "suppliers" ? "Receiving Inspection" : moduleCode === "ncmr" ? "NCMR" : moduleCode.replace(/_/g," ")}</summary>
+                              <summary style={{cursor:"pointer",fontWeight:600,marginBottom:8}}>{moduleCode === "suppliers" ? "Receiving Inspection" : moduleCode === "ncmr" ? "NCMR" : moduleCode === "controlled_documents" ? "Controlled Documents" : moduleCode.replace(/_/g," ")}</summary>
                               {visibleFunctionalCatalog.filter(p => p.module_code === moduleCode).map(p => <label key={p.code} style={{ display: "block", marginBottom: 8 }}><input type="checkbox" disabled={savingAccessRole} checked={internalPermissions.includes(p.code)} onChange={e => setInternalPermissions(old => e.target.checked ? [...old, p.code] : old.filter(code => code !== p.code))}/> {p.label}</label>)}
                             </details>
                           ))}
