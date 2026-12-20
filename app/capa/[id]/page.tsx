@@ -352,6 +352,20 @@ export default function EnterpriseCapaWorkflowPage() {
     const latest = getTaskSubmissions(task)[0];
     return task.status === "complete" && latest && getTaskReview(latest.id)?.decision === "accepted";
   });
+  const implementationVerificationRequired = taskReviewRequired && record?.implementation_verification_required === true;
+  const verificationFields = [
+    ["implementation_procedure_verified", "Required procedure updates completed"],
+    ["implementation_training_verified", "Required training completed"],
+    ["implementation_validation_verified", "Required validation completed"],
+  ] as const;
+  const implementationVerificationComplete = verificationFields.every(([field]) =>
+    ["yes", "not_applicable"].includes(record?.[field] || ""));
+  const implementationVerificationEditable = implementationVerificationRequired && canEditRecord &&
+    allTasksAccepted && Boolean(record?.implemented_by) &&
+    ["implementation_review", "implementation"].includes(normalizedRecordStatus) &&
+    ["not_submitted", "rejected"].includes(record?.implementation_approval_status || "not_submitted") &&
+    !approvalTasks.some(task => task.task_type === "capa_implementation_approval" && task.status === "pending");
+
   const canReviewTask = (task: CapaTask) => {
     const latest = getTaskSubmissions(task)[0];
     return Boolean(taskReviewRequired && canEditRecord && normalizedRecordStatus === "implementation" &&
@@ -2470,10 +2484,27 @@ This approval becomes part of the official electronic quality record.`,
     await rejectGateApproval("action_plan", actionPlanApprovalComments);
   };
 
+  const saveImplementationVerification = async (field: string, value: string) => {
+    if (!implementationVerificationEditable || savingField) return;
+    setSavingField(field);
+    try {
+      const { error } = await supabase.from("capas").update({ [field]: value || null }).eq("id", id);
+      if (error) { alert(error.message); return; }
+      setRecord((prev: any) => ({ ...prev, [field]: value || null }));
+      await addAuditLog("implementation_verification_saved", `${field}: ${value || "not selected"}`);
+      await fetchRecord();
+    } finally {
+      setSavingField("");
+    }
+  };
+
   const submitImplementationApproval = async () => {
     if (!canEditRecord) return;
 
     if (taskReviewRequired && !allTasksAccepted) return alert("All assigned implementation tasks must be accepted before formal Implementation Approval.");
+    if (implementationVerificationRequired && (savingField || !implementationVerificationComplete)) {
+      return alert("Confirm all implementation verification items as Yes or N/A before formal Implementation Approval.");
+    }
     if (!record?.implemented_by) {
       return alert(
         "Implementation must be completed before it can be submitted for approval.",
@@ -5182,14 +5213,16 @@ This approval becomes part of the official electronic quality record.`,
             {implementationLocked && !hasEditableAssignedTask && !isLocked ? (
               <p style={subtleText}>
                 {record?.implemented_by
-                  ? "Implementation is complete and locked. Use controlled workflow return if revision is required."
+                  ? implementationVerificationEditable
+                    ? "All implementation tasks are accepted. Complete verification below before submitting for formal approval."
+                    : "Implementation is complete and locked. Use controlled workflow return if revision is required."
                   : String(record?.status || "").toLowerCase() === "implementation_task_assignment"
                     ? "Continue CAPA to assign implementation tasks and select Start Implementation before execution begins."
                     : "Action plan approval is required before Implementation can be edited."}
               </p>
             ) : null}
 
-            <div style={formGridStyle}>
+            {!implementationVerificationRequired && <div style={formGridStyle}>
               <Field label="Procedure Updated">
                 <YesNoSelect
                   value={record.procedure_updated}
@@ -5222,7 +5255,7 @@ This approval becomes part of the official electronic quality record.`,
                   disabled={implementationLocked}
                 />
               </Field>
-            </div>
+            </div>}
 
             <div style={{ marginTop: "20px", marginBottom: "20px" }}>
               <h3 style={{ marginBottom: "8px" }}>Implementation Task Completion</h3>
@@ -5259,6 +5292,32 @@ This approval becomes part of the official electronic quality record.`,
                 ))
               )}
             </div>
+
+            {implementationVerificationRequired && (
+              <div style={{ border: "1px solid #d1d5db", borderRadius: "10px", padding: "16px", marginBottom: "16px" }}>
+                <h3 style={{ marginTop: 0, marginBottom: "8px" }}>Implementation Verification</h3>
+                <p style={subtleText}>CAPA Owner confirms applicable activities have been completed based on the accepted task evidence.</p>
+                <div style={formGridStyle}>
+                  {verificationFields.map(([field, label]) => {
+                    const disabled = !implementationVerificationEditable || Boolean(savingField);
+                    return (
+                      <Field key={field} label={label}>
+                        <select value={record[field] || ""} disabled={disabled} style={inputStyle(disabled)}
+                          onChange={event => void saveImplementationVerification(field, event.target.value)}>
+                          <option value="">Select</option>
+                          <option value="yes">Yes</option>
+                          <option value="no">No</option>
+                          <option value="not_applicable">N/A</option>
+                        </select>
+                      </Field>
+                    );
+                  })}
+                </div>
+                {!allTasksAccepted ? <p style={helperTextStyle}>Available to the CAPA Owner after all implementation tasks are accepted.</p> :
+                  !implementationVerificationComplete ? <p style={{ ...helperTextStyle, color: "#92400e" }}>All items must be Yes or N/A before formal implementation approval. No or unanswered items prevent submission.</p> :
+                  <p style={{ ...helperTextStyle, color: "#15803d" }}>Implementation verification complete.</p>}
+              </div>
+            )}
 
             {!taskReviewRequired ? <>
             <Field label="Implementation Evidence">
@@ -5349,6 +5408,7 @@ This approval becomes part of the official electronic quality record.`,
               disabled={
                 !canEditRecord ||
                 !record.implemented_by ||
+                (implementationVerificationRequired && (!implementationVerificationComplete || Boolean(savingField))) ||
                 implementationApproved
               }
               canApprove={canApprove}
