@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../../../lib/supabaseClient";
+import {fetchDocumentAccess,documentPermission} from "../../../../../lib/documentAccess";
 import DocumentTrainingAssignment from "../../../../../components/DocumentTrainingAssignment";
 import { prepareControlledCopyPdf, prepareDciIdentificationPdf } from "../../../../../services/controlledCopyService";
 import { buildControlledDocumentStoragePath, CONTROLLED_DOCUMENT_BUCKET, resolveControlledDocumentFileUrl } from "../../../../../lib/controlledDocumentStorage";
@@ -56,7 +57,8 @@ export default function DciReleaseReadinessPage(){
    ]);
    const customerCoordinator=!assigned.error&&(assigned.data||[]).some((row:any)=>{const role=Array.isArray(row.customer_roles)?row.customer_roles[0]:row.customer_roles;return role?.is_active!==false&&String(role?.role_name||"").toLowerCase()==="document control coordinator";});
    const internalCoordinator=!internal.error&&(internal.data||[]).length>0;
-   if(!customerCoordinator&&!internalCoordinator&&explicit.data!==true)throw new Error("Access denied: Document Control Coordinator role required.");
+   const access=await fetchDocumentAccess(d.data.tenant_id);
+   if(access.enforced?!documentPermission(access,"document.coordinate"):(!customerCoordinator&&!internalCoordinator&&explicit.data!==true))throw new Error("Access denied: Document Control coordination permission required.");
    if(active){setCoordinatorEmail(email);setTenantId(d.data.tenant_id);}
    const linkResult=await supabase.from("document_change_initiation_documents").select("document_id").eq("dci_id",id).order("sequence_no");
    if(linkResult.error)throw linkResult.error;
