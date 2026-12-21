@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
+import { fetchDocumentAccess, documentPermission, type DocumentAccess } from "../../../lib/documentAccess";
 import ESignatureModal from "../../../components/ESignatureModal";
 import DocumentSignatures from "../../../components/DocumentSignatures";
 import DocumentImpactAssessment from "../../../components/DocumentImpactAssessment";
@@ -30,6 +31,7 @@ import {
 type ControlledDocument = {
   id: string;
   tenant_id?: string | null;
+  dci_id?: string | null;
   document_number: string;
   title: string;
   document_type: string | null;
@@ -158,6 +160,7 @@ export default function DocumentWorkflowPage() {
   const [generatingControlledCopy, setGeneratingControlledCopy] = useState(false);
   const [userEmail, setUserEmail] = useState("");
   const [userRole, setUserRole] = useState("");
+  const [documentAccess,setDocumentAccess]=useState<DocumentAccess|null>(null);
 
   const [trainingEmails, setTrainingEmails] = useState<Record<string, string>>({});
   const [obsoleteReason, setObsoleteReason] = useState<Record<string, string>>({});
@@ -210,19 +213,23 @@ export default function DocumentWorkflowPage() {
 
   const doc = documents[0] || null;
 
-  const canApprove = isApproverRole(userRole);
-  const canManage = isManagementRole(userRole);
-  const canManageWorkflow = Boolean(
+  const functionalDocument = documentAccess?.enforced !== false;
+  const canOwnDocument = documentPermission(documentAccess,"document.own") && !!doc && !!normalizeEmail(userEmail) &&
+    normalizeEmail(doc.owner_email) === normalizeEmail(userEmail);
+  const canCreateDocument = documentPermission(documentAccess,"document.create") && documentPermission(documentAccess,"document.own");
+  const canApprove = functionalDocument ? documentPermission(documentAccess,"document.approve") : isApproverRole(userRole);
+  const canManage = functionalDocument ? documentPermission(documentAccess,"document.coordinate") : isManagementRole(userRole);
+  const canManageWorkflow = functionalDocument ? (canOwnDocument || canManage) : Boolean(
     doc ? canUserManageWorkflow(doc, userEmail, userRole) : canManage
   );
 
   const canEditInitiation = Boolean(
     doc &&
-      (
+      (functionalDocument ? canOwnDocument && !doc.dci_id : (
         canManageWorkflow ||
         normalizeEmail(doc.owner_email) === normalizeEmail(userEmail) ||
         normalizeEmail(doc.created_by) === normalizeEmail(userEmail)
-      ) &&
+      )) &&
       (
         doc.status === "draft" ||
         doc.status === "rejected" ||
@@ -253,8 +260,8 @@ export default function DocumentWorkflowPage() {
     const base = {
       doc,
       reviewers: assignedReviewers,
-      userEmail,
-      userRole,
+      userEmail: functionalDocument && !canOwnDocument ? "" : userEmail,
+      userRole: functionalDocument ? (canApprove ? "approver" : canManage ? "document_control" : "user") : userRole,
     };
 
     return {
@@ -268,7 +275,7 @@ export default function DocumentWorkflowPage() {
       acknowledge: canTransition({ ...base, transition: "acknowledge" }),
       assignTraining: canTransition({ ...base, transition: "assign_training" }),
     };
-  }, [doc, assignedReviewers, userEmail, userRole]);
+  }, [doc, assignedReviewers, userEmail, userRole, functionalDocument, canOwnDocument, canApprove, canManage]);
 
   const requiredFormalApproved = !workflowState?.formalReviewPending;
   const requiredApproversApproved = !workflowState?.approvalPending;
@@ -498,6 +505,7 @@ export default function DocumentWorkflowPage() {
         })))
       );
       setDocuments(tenantSafeDocuments);
+      if (tenantSafeDocuments[0]) setDocumentAccess(await fetchDocumentAccess(tenantSafeDocuments[0].tenant_id));
     }
 
     const [
@@ -2204,7 +2212,7 @@ export default function DocumentWorkflowPage() {
         <div style={buttonRowStyle}>
           <a href="/documents" style={darkButtonStyle}>Back to Document Register</a>
           <a href="/dashboard" style={darkButtonStyle}>Dashboard</a>
-          {(doc.status === "release" || doc.status === "superseded") && (canManageWorkflow || canApprove) ? (
+          {(doc.status === "release" || doc.status === "superseded") && (functionalDocument ? canCreateDocument : (canManageWorkflow || canApprove)) ? (
             <button onClick={() => { window.location.href = `/documents/changes?source_document_id=${encodeURIComponent(doc.id)}`; }} style={secondaryButtonStyle}>
               Revise Document
             </button>
