@@ -67,7 +67,7 @@ export default function DciReleaseReadinessPage(){
     ids.length?supabase.from("controlled_documents").select("id,document_number,revision,title,file_path,file_url,release_pdf_file_path,release_pdf_file_url,status,effective_date").in("id",ids):Promise.resolve({data:[],error:null}),
     ids.length?supabase.from("document_training_requirements").select("id,document_id,training_methods(label,release_blocking)").in("document_id",ids):Promise.resolve({data:[],error:null}),
     ids.length?supabase.from("training_assignments").select("id,document_id,training_requirement_id,status,release_blocking").in("document_id",ids):Promise.resolve({data:[],error:null}),
-    supabase.from("approval_tasks").select("task_type,status,implementation_verification_status").eq("entity_type","document_change_initiation").eq("entity_id",id).in("task_type",["dci_formal_approval","dci_post_approval_coordination","dci_post_approval_action"]).neq("status","cancelled"),
+    supabase.from("approval_tasks").select("task_type,status,implementation_verification_status,created_at").eq("entity_type","document_change_initiation").eq("entity_id",id).in("task_type",["dci_administrative_review","dci_formal_approval","dci_post_approval_coordination","dci_post_approval_action"]).neq("status","cancelled"),
     supabase.from("dci_pdf_verifications").select("document_id,pdf_storage_path,verified_by_email,verified_at").eq("dci_id",id)
    ]);
    for(const result of [docResult,reqResult,assignmentResult,taskResult,verificationResult])if(result.error)throw result.error;
@@ -75,7 +75,7 @@ export default function DciReleaseReadinessPage(){
    const urls:Record<string,string|null>={};
    const pdfUrls:Record<string,string|null>={};
    await Promise.all(records.map(async doc=>{urls[doc.id]=await resolveControlledDocumentFileUrl({filePath:doc.file_path,legacyUrl:doc.file_url}).catch(()=>null);pdfUrls[doc.id]=await resolveControlledDocumentFileUrl({filePath:doc.release_pdf_file_path,legacyUrl:doc.release_pdf_file_url}).catch(()=>null);}));
-   if(active){setDci(d.data);setDocs(ids.map(docId=>records.find(x=>x.id===docId)).filter((x):x is DocumentRow=>Boolean(x)));setRequirements((reqResult.data||[]) as Requirement[]);setAssignments((assignmentResult.data||[]) as Assignment[]);setTasks(taskResult.data||[]);setPdfVerifications(verificationResult.data||[]);setLinks(urls);setPdfLinks(pdfUrls);}
+   if(active){setDci(d.data);setDocs(ids.map(docId=>records.find(x=>x.id===docId)).filter((x):x is DocumentRow=>Boolean(x)));setRequirements((reqResult.data||[]) as Requirement[]);setAssignments((assignmentResult.data||[]) as Assignment[]);const allTasks=taskResult.data||[];const roundStart=allTasks.filter(t=>t.task_type==="dci_administrative_review").map(t=>Date.parse(t.created_at)).filter(Number.isFinite).reduce((latest,date)=>Math.max(latest,date),0);setTasks(allTasks.filter(t=>t.task_type!=="dci_formal_approval"||!roundStart||Date.parse(t.created_at)>=roundStart));setPdfVerifications(verificationResult.data||[]);setLinks(urls);setPdfLinks(pdfUrls);}
   }catch(e:any){if(active)setError(e.message||"Unable to load release readiness.");}
   finally{if(active)setLoading(false);}
  }if(id)void load();return()=>{active=false};},[id]);
