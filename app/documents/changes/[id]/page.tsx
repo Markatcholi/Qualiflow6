@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../../lib/supabaseClient";
-import { fetchDocumentAccess, documentPermission, type DocumentAccess } from "../../../../lib/documentAccess";
+import { fetchDocumentAccess, documentPermission, documentAssignmentAllowed, type DocumentAccess } from "../../../../lib/documentAccess";
 import { buildControlledDocumentStoragePath, resolveControlledDocumentFileUrl, CONTROLLED_DOCUMENT_BUCKET } from "../../../../lib/controlledDocumentStorage";
 import DocumentImpactAssessment from "../../../../components/DocumentImpactAssessment";
 
@@ -254,12 +254,13 @@ export default function DciWorkspacePage() {
     if(!opening) await refreshImpactCounts();
   };
 
-  const addFormalApprover=()=>{const email=approverDraft.email.trim().toLowerCase();if(!approverDraft.functionName.trim())return alert("Function is required.");if(!approverDraft.jobTitle.trim())return alert("Job title is required.");if(!email)return alert("Approver email is required.");if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return alert("Enter a valid approver email.");if(!approverDraft.dueDate)return alert("Due date is required.");if(formalApprovers.some(a=>a.email===email))return alert("This approver has already been added.");setFormalApprovers(v=>[...v,{functionName:approverDraft.functionName.trim(),jobTitle:approverDraft.jobTitle.trim(),email,dueDate:approverDraft.dueDate}]);setApproverDraft({functionName:"",jobTitle:"",email:"",dueDate:""});};
+  const addFormalApprover=async()=>{const email=approverDraft.email.trim().toLowerCase();if(!approverDraft.functionName.trim())return alert("Function is required.");if(!approverDraft.jobTitle.trim())return alert("Job title is required.");if(!email)return alert("Approver email is required.");if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return alert("Enter a valid approver email.");if(!approverDraft.dueDate)return alert("Due date is required.");if(formalApprovers.some(a=>a.email===email))return alert("This approver has already been added.");if(!await documentAssignmentAllowed(dci.tenant_id,email,"document.approve",documentAccess))return alert("Formal approver must be an active employee with document approval permission in this company.");setFormalApprovers(v=>[...v,{functionName:approverDraft.functionName.trim(),jobTitle:approverDraft.jobTitle.trim(),email,dueDate:approverDraft.dueDate}]);setApproverDraft({functionName:"",jobTitle:"",email:"",dueDate:""});};
 
   const submitForAdministrativeReview = async () => {
     if(!canManageDci)return alert("Only the assigned authorized DCI owner may submit the package.");
     if(!collaborationResolved)return alert("Resolve Collaboration before submitting for formal review.");
     if(formalApprovers.length===0)return alert("Add at least one formal approver.");
+    if(!(await Promise.all(formalApprovers.map(a=>documentAssignmentAllowed(dci.tenant_id,a.email,"document.approve",documentAccess)))).every(Boolean))return alert("Every formal approver must have document approval permission in this company.");
     if(!window.confirm(`Submit ${dci.dci_number} for Document Control administrative review? Formal approver tasks will remain queued until Document Control accepts the package.`))return;
     setSaving(true);
     try{
