@@ -15,11 +15,12 @@ export default function DciPostApprovalPage(){
  const load=async()=>{const auth=await supabase.auth.getUser();const me=String(auth.data.user?.email||"").toLowerCase();setEmail(me);
  const d=await supabase.from("document_change_initiations").select("*").eq("id",id).single();if(d.error){alert(d.error.message);return;}setDci(d.data);const permissions=await fetchDocumentAccess(d.data.tenant_id);setAccess(permissions);
  const [tasks,links,members]=await Promise.all([
- supabase.from("approval_tasks").select("*").eq("entity_type","document_change_initiation").eq("entity_id",id).in("task_type",["dci_formal_approval","dci_post_approval_coordination","dci_post_approval_action"]).order("created_at"),
+ supabase.from("approval_tasks").select("*").eq("entity_type","document_change_initiation").eq("entity_id",id).in("task_type",["dci_administrative_review","dci_formal_approval","dci_post_approval_coordination","dci_post_approval_action"]).order("created_at"),
  supabase.from("document_change_initiation_documents").select("document_id").eq("dci_id",id).order("sequence_no"),
  supabase.from("tenant_memberships").select("user_email").eq("tenant_id",d.data.tenant_id).eq("membership_status","active")]);
  if(tasks.error){alert(tasks.error.message);return;}const all=tasks.data||[];
- setApprovals(all.filter((t:any)=>t.task_type==="dci_formal_approval"&&t.status!=="cancelled"));
+ const roundStart=all.filter((t:any)=>t.task_type==="dci_administrative_review").map((t:any)=>Date.parse(t.created_at)).filter(Number.isFinite).reduce((latest:number,date:number)=>Math.max(latest,date),0);
+ setApprovals(all.filter((t:any)=>t.task_type==="dci_formal_approval"&&t.status!=="cancelled"&&(!roundStart||Date.parse(t.created_at)>=roundStart)));
  setCoordination(all.find((t:any)=>t.task_type==="dci_post_approval_coordination"&&t.status==="pending")||all.find((t:any)=>t.task_type==="dci_post_approval_coordination"&&t.status==="completed")||null);
  setActions(all.filter((t:any)=>t.task_type==="dci_post_approval_action"&&t.status!=="cancelled"));
  if(permissions.enforced){if(documentPermission(permissions,"document.coordinate")){const dir=await supabase.rpc("qualisphere_document_eligible_directory",{p_tenant_id:d.data.tenant_id,p_permission:"document.task.complete"});if(!dir.error)setUsers((dir.data||[]).map((m:any)=>String(m.user_email||"").toLowerCase()));else setUsers([]);}}else setUsers((members.data||[]).map((m:any)=>String(m.user_email||"").toLowerCase()));
