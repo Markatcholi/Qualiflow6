@@ -236,7 +236,7 @@ export default function HomePage() {
         (!capaRoleError && (!capaPermissionActive || capaRoleCodes.has(task.task_type === "capa_implementation_task" ? "capa_task_owner" : "approver")));
       const documentAccess=await fetchDocumentAccess(tenantId);
       const dciTaskPermission:Record<string,string>={collaboration_task:"document.collaborate",collaboration_resolution:"document.own",dci_owner_finalization:"document.own",dci_formal_approval:"document.approve",dci_administrative_review:"document.coordinate",dci_post_approval_coordination:"document.coordinate",dci_post_approval_action:"document.task.complete"};
-      const dciTaskAllowed=(task:any)=>String(task.entity_type||"").toLowerCase()!=="document_change_initiation"||!documentAccess.enforced||documentPermission(documentAccess,dciTaskPermission[task.task_type]||"document.view");
+      const dciTaskAllowed=(task:any)=>!["document_change_initiation","document","controlled_document","controlled_documents"].includes(String(task.entity_type||"").toLowerCase())||!documentAccess.enforced||documentPermission(documentAccess,task.task_type==="document_post_approval"?"document.task.complete":dciTaskPermission[task.task_type]||"document.view");
       let rawAssignedTasks = (taskResponse.data || []).filter(capaTaskAllowed).filter(dciTaskAllowed);
       const internalCoordinatorRole = internalTenant ? await supabase.from("user_security_roles").select("role_code").ilike("user_email",userEmail).eq("role_code","document_control_coordinator").limit(1) : null;
       const explicitDocumentCoordination = await supabase.rpc("qualisphere_can_coordinate_module", {
@@ -285,6 +285,7 @@ export default function HomePage() {
         .map((task: any) => ({
           ...task,
           workspace_item_type: "assigned_task" as WorkspaceItemType,
+          document_permission_enforced:documentAccess.enforced&&["document_change_initiation","document","controlled_document","controlled_documents"].includes(String(task.entity_type||"").toLowerCase()),
           parent_audit_id:
             String(task.entity_type || "").trim().toLowerCase() === "audit_finding"
               ? auditFindingParentMap[String(task.entity_id)] || ""
@@ -311,7 +312,7 @@ export default function HomePage() {
           (item.workspace_item_type !== "owned_capa" || (!capaRoleError && (!capaPermissionActive || capaRoleCodes.has("capa_owner"))))
       );
       const entitlementFilteredDocumentReviewItems = documentReviewItems.filter(
-        (item: any) => internalTenant || workItemModuleEnabled(item, entitlementSet)
+        (item: any) => (internalTenant || workItemModuleEnabled(item, entitlementSet)) && (!documentAccess.enforced||documentPermission(documentAccess,item.reviewer_type==="collaboration"?"document.collaborate":"document.approve"))
       );
 
       if (equipmentTasks.error) console.warn("Unable to load Equipment execution tasks", equipmentTasks.error.message);
@@ -1167,7 +1168,7 @@ function requiresUserAction(record: any, itemType: WorkspaceItemType) {
 }
 
 function canReassignItem(item: any) {
-  return item.task_type !== "equipment_execution" && (item.workspace_item_type === "assigned_task" || item.workspace_item_type === "owned_capa");
+  return !item.document_permission_enforced && item.task_type !== "equipment_execution" && (item.workspace_item_type === "assigned_task" || item.workspace_item_type === "owned_capa");
 }
 
 function matchesWorkspaceFilter(item: any, filter: WorkspaceFilter) {
