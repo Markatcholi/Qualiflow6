@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { supabase } from "../lib/supabaseClient";
+import {fetchDocumentAccess,documentAssignmentAllowed,documentPermission} from "../lib/documentAccess";
+import {openDocumentWorkflowEvidence} from "../lib/controlledDocumentStorage";
 
 type ImpactRow = {
   id: string;
@@ -72,7 +74,7 @@ export default function DocumentPostApprovalTasks({
     if (userRes.error) throw new Error(userRes.error.message);
     setImpacts((impactRes.data || []) as ImpactRow[]);
     setTasks((taskRes.data || []) as TaskRow[]);
-    setUsers((userRes.data || []).map((row: any) => String(row.user_email || "").trim().toLowerCase()).filter(Boolean));
+    const access=await fetchDocumentAccess(tenantId);if(access.enforced){if(documentPermission(access,"document.coordinate")){const dir=await supabase.rpc("qualisphere_document_eligible_directory",{p_tenant_id:tenantId,p_permission:"document.task.complete"});if(dir.error)throw new Error(dir.error.message);setUsers((dir.data||[]).map((row:any)=>String(row.user_email||"").trim().toLowerCase()).filter(Boolean));}}else setUsers((userRes.data || []).map((row: any) => String(row.user_email || "").trim().toLowerCase()).filter(Boolean));
   };
 
   useEffect(() => { load().catch((e) => alert(e.message)); }, [documentId, tenantId]);
@@ -102,6 +104,7 @@ export default function DocumentPostApprovalTasks({
       alert("Assignee, due date, and task instruction are required.");
       return;
     }
+    if(!await documentAssignmentAllowed(tenantId,form.assignee,"document.task.complete",await fetchDocumentAccess(tenantId)))return alert("Task owner must have document task completion permission in this company.");
     if (taskForImpact(impact.id)) {
       alert("A post-approval task already exists for this impact requirement.");
       return;
@@ -224,7 +227,7 @@ export default function DocumentPostApprovalTasks({
                     {task.task_attachments.map((file: any, index: number) => (
                       <span key={file.storage_path || index}>
                         {index > 0 ? ", " : ""}
-                        <a href={file.url} target="_blank" rel="noreferrer">{file.name || `Attachment ${index + 1}`}</a>
+                        <button type="button" onClick={()=>openDocumentWorkflowEvidence(file)}>{file.name || `Attachment ${index + 1}`}</button>
                       </span>
                     ))}
                   </div>
