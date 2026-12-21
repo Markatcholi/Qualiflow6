@@ -1168,7 +1168,8 @@ function requiresUserAction(record: any, itemType: WorkspaceItemType) {
 }
 
 function canReassignItem(item: any) {
-  return !item.document_permission_enforced && item.task_type !== "equipment_execution" && (item.workspace_item_type === "assigned_task" || item.workspace_item_type === "owned_capa");
+  const documentReassignable = ["dci_formal_approval","dci_administrative_review","dci_post_approval_coordination","dci_post_approval_action","document_post_approval"].includes(item.task_type) && String(item.status||"").toLowerCase()==="pending" && Boolean(item.assigned_to_email);
+  return (!item.document_permission_enforced || documentReassignable) && item.task_type !== "equipment_execution" && (item.workspace_item_type === "assigned_task" || item.workspace_item_type === "owned_capa");
 }
 
 function matchesWorkspaceFilter(item: any, filter: WorkspaceFilter) {
