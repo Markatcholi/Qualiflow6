@@ -4,7 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../../lib/supabaseClient";
 import DocumentImpactAssessment from "../../../../components/DocumentImpactAssessment";
-import { resolveControlledDocumentFileUrl } from "../../../../lib/controlledDocumentStorage";
+import { resolveControlledDocumentFileUrl, DOCUMENT_WORKFLOW_EVIDENCE_BUCKET } from "../../../../lib/controlledDocumentStorage";
+
+import {fetchDocumentAccess,documentPermission,documentAssignmentAllowed,type DocumentAccess} from "../../../../lib/documentAccess";
 
 type DirectoryUser = {
   user_email: string;
@@ -40,6 +42,7 @@ type Participant = {
 };
 
 type Attachment = {
+  bucket?: string;
   name: string;
   url: string;
   storage_path: string;
@@ -63,6 +66,7 @@ export default function DocumentCollaborationPage() {
   const params = useParams<{ id: string }>();
   const id = params.id;
 
+  const [access,setAccess]=useState<DocumentAccess|null>(null);
   const [record, setRecord] = useState<any>(null);
   const [thread, setThread] = useState<Thread | null>(null);
   const [participants, setParticipants] = useState<Participant[]>([]);
@@ -133,7 +137,7 @@ export default function DocumentCollaborationPage() {
     await Promise.all([fetchParticipants(threadId), fetchComments(threadId)]);
   };
 
-  const createOrLoadThread = async (recordData: any, actor: string) => {
+  const createOrLoadThread = async (recordData: any, actor: string, permissions:DocumentAccess) => {
     const existing = await supabase
       .from("collaboration_threads")
       .select("*")
@@ -152,6 +156,7 @@ export default function DocumentCollaborationPage() {
       return existing.data as Thread;
     }
 
+    if(permissions.enforced&&(!documentPermission(permissions,"document.own")||normalizeEmail(recordData.owner_email)!==actor||recordData.dci_id||!["draft","rejected","collaboration"].includes(recordData.status)))return null;
     const created = await supabase
       .from("collaboration_threads")
       .insert({
@@ -195,10 +200,11 @@ export default function DocumentCollaborationPage() {
         setRecord({ ...recordResponse.data, file_url: resolvedWorkingFileUrl });
         setChangeDescription(recordResponse.data.revision_change_description || recordResponse.data.change_summary || "");
         setChangeJustification(recordResponse.data.revision_change_justification || recordResponse.data.change_rationale || "");
-        if (!usersResponse.error) setDirectoryUsers((usersResponse.data as DirectoryUser[]) || []);
+        const permissions=await fetchDocumentAccess(recordResponse.data.tenant_id);setAccess(permissions);
+        if(permissions.enforced){if(documentPermission(permissions,"document.own")&&normalizeEmail(recordResponse.data.owner_email)===actor){const dir=await supabase.rpc("qualisphere_document_eligible_directory",{p_tenant_id:recordResponse.data.tenant_id,p_permission:"document.collaborate"});if(dir.error)throw new Error(dir.error.message);setDirectoryUsers((dir.data||[]) as DirectoryUser[]);}}else if (!usersResponse.error) setDirectoryUsers((usersResponse.data as DirectoryUser[]) || []);
 
-        const loadedThread = await createOrLoadThread(recordResponse.data, actor);
-        await refreshThread(loadedThread.id);
+        const loadedThread = await createOrLoadThread(recordResponse.data, actor, permissions);
+        if(loadedThread)await refreshThread(loadedThread.id);
       } catch (error: any) {
         alert(error?.message || "Unable to load Collaboration Workspace.");
       } finally {
@@ -275,20 +281,21 @@ export default function DocumentCollaborationPage() {
     for (let index = 0; index < files.length; index += 1) {
       const file = files[index]; const safeName = sanitizeFileName(file.name) || `attachment_${index + 1}`;
       const path = `collaboration/${MODULE}/${id}/${threadId}/${Date.now()}_${index + 1}_${safeName}`;
-      const upload = await supabase.storage.from("evidence").upload(path, file, { cacheControl: "3600", upsert: false, contentType: file.type || undefined });
+      const bucket=access?.enforced?DOCUMENT_WORKFLOW_EVIDENCE_BUCKET:"evidence";const upload = await supabase.storage.from(bucket).upload(path, file, { cacheControl: "3600", upsert: false, contentType: file.type || undefined });
       if (upload.error) throw new Error(`Unable to upload ${file.name}: ${upload.error.message}`);
       // Store the private object path. A fresh signed URL is generated only when the user opens the attachment.
-      attachments.push({ name:file.name, url:"", storage_path:path, uploaded_at:new Date().toISOString(), uploaded_by:userEmail || "unknown" });
+      attachments.push({ bucket,name:file.name, url:"", storage_path:path, uploaded_at:new Date().toISOString(), uploaded_by:userEmail || "unknown" });
     } return attachments;
   };
 
   const submitForCollaboration = async () => {
     if (!thread || !record) return;
     const ownerEmail = normalizeEmail(record.owner_email || record.owner);
-    if (!ownerEmail || ownerEmail !== normalizeEmail(userEmail)) return alert("Only the document owner can submit a collaboration package.");
+    if (!documentPermission(access,"document.own") || !ownerEmail || ownerEmail !== normalizeEmail(userEmail)) return alert("Only the document owner can submit a collaboration package.");
     if (participants.some((p) => p.status !== "removed")) return alert("This collaboration package has already been submitted.");
     if (draftCollaborators.length === 0) return alert("Select at least one collaborator before submitting.");
     if (!initialInstructions.trim() && initialFiles.length === 0) return alert("Enter the initial collaboration instructions/comment or attach supporting information before submitting.");
+    if(access?.enforced&&!(await Promise.all(draftCollaborators.map(e=>documentAssignmentAllowed(record.tenant_id,e,"document.collaborate",access)))).every(Boolean))return alert("Collaborators must have document collaboration permission in this company.");
     if (!window.confirm(`Submit this collaboration package to ${draftCollaborators.length} collaborator(s)? Tasks and notifications will be created only after you confirm.`)) return;
     setSubmittingCollaboration(true);
     try {
@@ -306,13 +313,13 @@ export default function DocumentCollaborationPage() {
 
   const openCollaborationAttachment = async (attachment: Attachment) => {
     if (!attachment.storage_path) return alert("Attachment storage path is unavailable.");
-    const { data, error } = await supabase.storage.from("evidence").createSignedUrl(attachment.storage_path, 60 * 10);
+    const { data, error } = await supabase.storage.from(attachment.bucket===DOCUMENT_WORKFLOW_EVIDENCE_BUCKET?DOCUMENT_WORKFLOW_EVIDENCE_BUCKET:"evidence").createSignedUrl(attachment.storage_path, 60 * 10);
     if (error || !data?.signedUrl) return alert(error?.message || "Unable to open attachment.");
     window.open(data.signedUrl, "_blank", "noopener,noreferrer");
   };
 
   const postComment = async () => {
-    if (!thread) return;
+    if (!thread||!(isDocumentOwner||myActiveAssignment)) return;
     if (thread.status !== "open") return alert("This collaboration is resolved.");
     if (!newComment.trim() && selectedFiles.length === 0) return alert("Enter a comment or attach a file.");
 
@@ -360,7 +367,7 @@ export default function DocumentCollaborationPage() {
   };
 
   const markMyAssignmentComplete = async () => {
-    if (!thread || !userEmail) return;
+    if (!thread || !userEmail || !myActiveAssignment) return;
     const participant = participants.find((p) => normalizeEmail(p.user_email) === normalizeEmail(userEmail) && p.status === "active");
     if (!participant) return alert("You do not have an active collaboration assignment.");
 
@@ -392,7 +399,7 @@ export default function DocumentCollaborationPage() {
         (participant) => participant.status === "completed"
       );
 
-    if (!ownerEmail || ownerEmail !== currentUserEmail) {
+    if (!isDocumentOwner || !ownerEmail || ownerEmail !== currentUserEmail) {
       alert("Only the document owner may resolve this collaboration.");
       return;
     }
@@ -467,7 +474,7 @@ export default function DocumentCollaborationPage() {
     if (!record || !thread || thread.status !== "open") return;
     const owner = normalizeEmail(record.owner_email || record.owner);
     const assigned = participants.some((p) => normalizeEmail(p.user_email) === normalizeEmail(userEmail) && p.status === "active");
-    if (normalizeEmail(userEmail) !== owner && !assigned) return alert("Only the document owner or an active collaborator may edit the working record.");
+    if (!(isDocumentOwner||myActiveAssignment)) return alert("Only the document owner or an active collaborator may edit the working record.");
     setSavingWorkingRecord(true);
     try {
       const { error } = await supabase.from("controlled_documents").update({
@@ -485,13 +492,14 @@ export default function DocumentCollaborationPage() {
   };
 
   if (loading) return <main style={pageStyle}>Loading Collaboration Workspace...</main>;
-  if (!record || !thread) return <main style={pageStyle}>Collaboration Workspace could not be loaded.</main>;
+  if (!record || !documentPermission(access,"document.view"))return <main style={pageStyle}>Document view permission required.</main>;
+  if (!thread) return <main style={pageStyle}>No collaboration round is available.</main>;
 
   const isOpen = thread.status === "open";
   const currentUserEmail = normalizeEmail(userEmail);
   const documentOwnerEmail = normalizeEmail(record.owner_email || record.owner);
   const isDocumentOwner =
-    Boolean(documentOwnerEmail) && documentOwnerEmail === currentUserEmail;
+    Boolean(documentOwnerEmail) && documentOwnerEmail === currentUserEmail && documentPermission(access,"document.own")&&(!access?.enforced||(!record.dci_id&&["draft","rejected","collaboration"].includes(record.status)&&!record.collaboration_completed));
 
   const eligibleParticipants = participants.filter(
     (participant) => participant.status !== "removed"
@@ -504,7 +512,7 @@ export default function DocumentCollaborationPage() {
     totalParticipantCount > 0 &&
     completedParticipantCount === totalParticipantCount;
 
-  const myActiveAssignment = participants.some(
+  const myActiveAssignment = documentPermission(access,"document.collaborate")&&(!access?.enforced||(!record.dci_id&&["draft","rejected","collaboration"].includes(record.status)&&!record.collaboration_completed))&&participants.some(
     (participant) =>
       normalizeEmail(participant.user_email) === currentUserEmail &&
       participant.status === "active"
@@ -622,9 +630,9 @@ export default function DocumentCollaborationPage() {
         <div style={cardStyle}>
           <h2 style={sectionTitleStyle}>Post Collaboration Comment</h2>
           <label style={labelStyle}>Comment</label>
-          <textarea value={newComment} onChange={(e) => setNewComment(e.target.value)} rows={6} disabled={!isOpen || posting || participants.length === 0} placeholder="Enter review comments, proposed changes, SME input, or redline notes." style={textareaStyle} />
+          <textarea value={newComment} onChange={(e) => setNewComment(e.target.value)} rows={6} disabled={!isOpen || (!isDocumentOwner&&!myActiveAssignment) || posting || participants.length === 0} placeholder="Enter review comments, proposed changes, SME input, or redline notes." style={textareaStyle} />
           <label style={labelStyle}>Attachments (Optional)</label>
-          <input type="file" multiple disabled={!isOpen || posting || participants.length === 0} onChange={(e) => { addFiles(e.target.files, selectedFiles, setSelectedFiles); e.currentTarget.value = ""; }} />
+          <input type="file" multiple disabled={!isOpen || (!isDocumentOwner&&!myActiveAssignment) || posting || participants.length === 0} onChange={(e) => { addFiles(e.target.files, selectedFiles, setSelectedFiles); e.currentTarget.value = ""; }} />
           {selectedFiles.length > 0 ? (
             <div style={{ display: "grid", gap: "7px", margin: "10px 0" }}>
               {selectedFiles.map((file, index) => (
@@ -635,7 +643,7 @@ export default function DocumentCollaborationPage() {
               ))}
             </div>
           ) : null}
-          <button onClick={postComment} disabled={!isOpen || posting || participants.length === 0} style={primaryButtonStyle}>{posting ? "Posting..." : "Post Comment"}</button>
+          <button onClick={postComment} disabled={!isOpen || (!isDocumentOwner&&!myActiveAssignment) || posting || participants.length === 0} style={primaryButtonStyle}>{posting ? "Posting..." : "Post Comment"}</button>
         </div>
       </section>
 
