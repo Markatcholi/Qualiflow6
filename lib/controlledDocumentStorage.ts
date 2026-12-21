@@ -56,3 +56,13 @@ export async function resolveControlledDocumentFileUrl({
   }
   return legacyUrl || null;
 }
+
+export const DOCUMENT_WORKFLOW_EVIDENCE_BUCKET = "document-workflow-evidence";
+export async function openDocumentWorkflowEvidence(file: {bucket?: string; storage_path?: string; url?: string}) {
+  if (file.bucket===DOCUMENT_WORKFLOW_EVIDENCE_BUCKET && file.storage_path) {
+    const {data,error}=await supabase.storage.from(DOCUMENT_WORKFLOW_EVIDENCE_BUCKET).createSignedUrl(file.storage_path,600);
+    if(error||!data?.signedUrl){alert(error?.message||"Unable to open evidence.");return;}
+    window.open(data.signedUrl,"_blank","noopener,noreferrer");
+  } else if(file.url) window.open(file.url,"_blank","noopener,noreferrer");
+  else if(file.storage_path){const {data,error}=await supabase.storage.from("evidence").createSignedUrl(file.storage_path,600);if(error||!data?.signedUrl){alert(error?.message||"Unable to open evidence.");return;}window.open(data.signedUrl,"_blank","noopener,noreferrer");}
+}
