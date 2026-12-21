@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../../lib/supabaseClient";
+import { fetchDocumentAccess, documentPermission, type DocumentAccess } from "../../../../lib/documentAccess";
 import { buildControlledDocumentStoragePath, resolveControlledDocumentFileUrl, CONTROLLED_DOCUMENT_BUCKET } from "../../../../lib/controlledDocumentStorage";
 import DocumentImpactAssessment from "../../../../components/DocumentImpactAssessment";
 
@@ -29,6 +30,9 @@ export default function DciWorkspacePage() {
   const [editPrimaryFile,setEditPrimaryFile]=useState<File|null>(null);
   const [editAdditionalFiles,setEditAdditionalFiles]=useState<File[]>([]);
   const [userEmail, setUserEmail] = useState("");
+  const [documentAccess,setDocumentAccess]=useState<DocumentAccess|null>(null);
+  const canManageDci=documentPermission(documentAccess,"document.own")&&(!documentAccess?.enforced||String(dci?.owner_email||"").trim().toLowerCase()===userEmail.trim().toLowerCase());
+  const editable=canManageDci&&dci?.status==="draft";
   const [mode, setMode] = useState<"new"|"revision"|"reinstatement"|null>(null);
   const [saving, setSaving] = useState(false);
   const [sourceId, setSourceId] = useState("");
@@ -52,6 +56,7 @@ export default function DciWorkspacePage() {
     ]);
     if (d.error) return alert(d.error.message);
     setDci(d.data);
+    setDocumentAccess(await fetchDocumentAccess(d.data.tenant_id));
     const areaCountRes=await supabase.from("md_document_impact_areas").select("id",{count:"exact",head:true}).eq("tenant_id",d.data.tenant_id).eq("is_active",true);
     if(!areaCountRes.error) setActiveImpactAreaCount(areaCountRes.count||0);
     if (links.error) {
@@ -105,13 +110,14 @@ export default function DciWorkspacePage() {
     const source = released.find(doc => doc.id === requestedSource);
     if (!source || !["release","effective"].includes(source.status)) return;
     if (children.some(child => child.source_document_id === source.id)) return;
-    if (dci.status !== "draft") return;
+    if (!editable) return;
     setSourceId(source.id);
     setMode("revision");
-  },[dci, released, children]);
+  },[dci, released, children, editable]);
 
 
   const addExisting = async () => {
+    if(!editable)return alert("Only the assigned authorized DCI owner may edit the draft.");
     const source = released.find(x=>x.id===sourceId);
     if (!source) return alert("Select a source document.");
     if (!proposedRevision.trim()) return alert("Enter the proposed revision.");
@@ -133,6 +139,7 @@ export default function DciWorkspacePage() {
   };
 
   const prepareNewDocument = async () => {
+    if(!editable)return alert("Only the assigned authorized DCI owner may edit the draft.");
     setMode("new");
     setAutoGeneratingNumber(true);
     const number=await supabase.rpc("generate_document_number",{p_document_type:"SOP"});
@@ -143,6 +150,7 @@ export default function DciWorkspacePage() {
   };
 
   const changeNewDocumentType = async (document_type:string) => {
+    if(!editable)return alert("Only the assigned authorized DCI owner may edit the draft.");
     setNewDoc(prev=>({...prev,document_type,document_number:""}));
     setAutoGeneratingNumber(true);
     const number=await supabase.rpc("generate_document_number",{p_document_type:document_type});
@@ -152,6 +160,7 @@ export default function DciWorkspacePage() {
   };
 
   const addNew = async () => {
+    if(!editable)return alert("Only the assigned authorized DCI owner may edit the draft.");
     if(!newDoc.title.trim()) return alert("Document title is required.");
     setSaving(true);
     try {
@@ -186,6 +195,7 @@ export default function DciWorkspacePage() {
   };
 
   const openEdit = async (doc:Doc) => {
+    if(!editable)return alert("Only the assigned authorized DCI owner may edit the draft.");
     const details=await supabase.from("controlled_documents").select("document_number,title,document_type,revision,department,process_area,owner_email,change_summary,change_rationale").eq("id",doc.id).single();
     if(details.error) return alert(details.error.message);
     const x:any=details.data;
@@ -194,6 +204,7 @@ export default function DciWorkspacePage() {
   };
 
   const saveEdit = async (documentId:string) => {
+    if(!editable)return alert("Only the assigned authorized DCI owner may edit the draft.");
     if(!editDoc.title.trim() || !editDoc.revision.trim()) return alert("Title and revision are required.");
     setSaving(true);
     try {
@@ -219,6 +230,7 @@ export default function DciWorkspacePage() {
   };
 
   const removeDocument = async (child:Child) => {
+    if(!editable)return alert("Only the assigned authorized DCI owner may edit the draft.");
     if(!editable || !child.document) return;
     if(!window.confirm(`Remove ${child.document.document_number} Rev ${child.document.revision} from this DCI? The released source document, if any, will not be changed.`)) return;
     const {error:linkError}=await supabase.from("document_change_initiation_documents").delete().eq("id",child.id);
@@ -245,6 +257,7 @@ export default function DciWorkspacePage() {
   const addFormalApprover=()=>{const email=approverDraft.email.trim().toLowerCase();if(!approverDraft.functionName.trim())return alert("Function is required.");if(!approverDraft.jobTitle.trim())return alert("Job title is required.");if(!email)return alert("Approver email is required.");if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return alert("Enter a valid approver email.");if(!approverDraft.dueDate)return alert("Due date is required.");if(formalApprovers.some(a=>a.email===email))return alert("This approver has already been added.");setFormalApprovers(v=>[...v,{functionName:approverDraft.functionName.trim(),jobTitle:approverDraft.jobTitle.trim(),email,dueDate:approverDraft.dueDate}]);setApproverDraft({functionName:"",jobTitle:"",email:"",dueDate:""});};
 
   const submitForAdministrativeReview = async () => {
+    if(!canManageDci)return alert("Only the assigned authorized DCI owner may submit the package.");
     if(!collaborationResolved)return alert("Resolve Collaboration before submitting for formal review.");
     if(formalApprovers.length===0)return alert("Add at least one formal approver.");
     if(!window.confirm(`Submit ${dci.dci_number} for Document Control administrative review? Formal approver tasks will remain queued until Document Control accepts the package.`))return;
@@ -262,6 +275,7 @@ export default function DciWorkspacePage() {
   };
 
   const withdraw = async () => {
+    if(!editable)return alert("Only the assigned authorized DCI owner may withdraw a draft.");
     if(!dci || dci.status==="released") return;
     const reason = window.prompt("Withdrawal reason (required):");
     if(!reason?.trim()) return;
@@ -274,7 +288,8 @@ export default function DciWorkspacePage() {
   };
 
   if(!dci) return <main style={{padding:28}}>Loading DCI...</main>;
-  const editable=dci.status==="draft";
+  if (!documentAccess) return <main style={{padding:28}}>Loading document permissions...</main>;
+  if (!documentPermission(documentAccess,"document.view")) return <main style={{padding:28}}>Document view permission is required.</main>;
 
   return <main style={{padding:28,maxWidth:1320,margin:"0 auto",fontFamily:"Arial, sans-serif"}}>
     <div style={{display:"flex",justifyContent:"space-between",gap:16,alignItems:"flex-start",marginBottom:18}}>
@@ -393,7 +408,7 @@ export default function DciWorkspacePage() {
       </div>
     </section>
 
-    {collaborationResolved && dci.status==="collaboration" && <section style={card}>
+    {canManageDci && collaborationResolved && dci.status==="collaboration" && <section style={card}>
       <h2 style={{marginTop:0}}>Owner Finalization & Formal Review Submission</h2>
       <p style={{color:"#667085"}}>Collaboration is resolved. Finalize the package and add the required Formal Approvers with an individual due date for each. Submission sends the DCI to the shared Document Control Coordinator queue for administrative review.</p>
       <div style={subcard}><h3 style={{marginTop:0}}>Formal Approvers</h3>
