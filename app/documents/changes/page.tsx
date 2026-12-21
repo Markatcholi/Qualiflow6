@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "../../../lib/supabaseClient";
+import { fetchDocumentAccess, documentPermission, type DocumentAccess } from "../../../lib/documentAccess";
 
 type Dci = {
   id: string;
@@ -30,12 +31,15 @@ export default function DocumentChangesPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [saving, setSaving] = useState(false);
   const [userEmail, setUserEmail] = useState("");
+  const [documentAccess,setDocumentAccess]=useState<DocumentAccess|null>(null);
+  const canCreateDci=documentPermission(documentAccess,"document.create")&&documentPermission(documentAccess,"document.own");
   const [form, setForm] = useState({ title: "", change_description: "", change_justification: "", release_strategy: "coordinated" });
 
   const load = async () => {
     setLoading(true);
     const user = await supabase.auth.getUser();
     setUserEmail(user.data?.user?.email || "");
+    setDocumentAccess(await fetchDocumentAccess());
     const { data, error } = await supabase.from("document_change_initiations").select("*").order("created_at", { ascending: false });
     if (error) alert(error.message);
     else setItems((data as Dci[]) || []);
@@ -51,6 +55,7 @@ export default function DocumentChangesPage() {
   );
 
   const createDci = async () => {
+    if(!canCreateDci)return alert("Document initiation and ownership permissions are required.");
     if (!form.change_description.trim() || !form.change_justification.trim()) {
       return alert("Change Description and Change Justification are required.");
     }
@@ -76,6 +81,8 @@ export default function DocumentChangesPage() {
     }
   };
 
+  if (!documentAccess && loading) return <main style={{padding:28}}>Loading Document Changes...</main>;
+  if (!documentPermission(documentAccess,"document.view")) return <main style={{padding:28}}>Document view permission is required.</main>;
   return <main style={{ padding: 28, maxWidth: 1320, margin: "0 auto", fontFamily: "Arial, sans-serif" }}>
     <div style={{ display: "flex", justifyContent: "space-between", gap: 16, alignItems: "flex-start", marginBottom: 22 }}>
       <div>
@@ -85,11 +92,11 @@ export default function DocumentChangesPage() {
       </div>
       <div style={{ display: "flex", gap: 10 }}>
         <a href="/documents" style={secondary}>Document Repository</a>
-        <button onClick={() => setShowCreate(!showCreate)} style={primary}>Create DCI</button>
+        {canCreateDci && <button onClick={() => setShowCreate(!showCreate)} style={primary}>Create DCI</button>}
       </div>
     </div>
 
-    {showCreate && <section style={card}>
+    {canCreateDci && showCreate && <section style={card}>
       <h2 style={{ marginTop: 0 }}>New Document Change Initiation</h2><p style={{color:"#667085"}}>Create the DCI first, then add a new document or select the existing document revision within the DCI package.</p>
       <label style={label}>DCI Title / Short Description</label>
       <input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} style={input} placeholder="Optional short package title" />
