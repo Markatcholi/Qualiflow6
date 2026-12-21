@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
+import { fetchDocumentAccess, documentPermission, type DocumentAccess } from "../../lib/documentAccess";
 import { isOverdue } from "../../lib/documentWorkflowEngine";
 import {
   buildControlledDocumentStoragePath,
@@ -95,6 +96,8 @@ export default function DocumentControlLandingPage() {
   const [assignedReviewers, setAssignedReviewers] = useState<AssignedReviewer[]>([]);
   const [loading, setLoading] = useState(true);
   const [userEmail, setUserEmail] = useState("");
+  const [documentAccess, setDocumentAccess] = useState<DocumentAccess | null>(null);
+  const canCreateDocument = documentPermission(documentAccess, "document.create") && documentPermission(documentAccess, "document.own");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [filterStatus, setFilterStatus] = useState("all");
@@ -128,6 +131,7 @@ export default function DocumentControlLandingPage() {
   const fetchData = async () => {
     setLoading(true);
     await fetchUser();
+    setDocumentAccess(await fetchDocumentAccess());
 
     const [docRes, reviewerRes] = await Promise.all([
       supabase
@@ -501,6 +505,7 @@ export default function DocumentControlLandingPage() {
   };
 
   const createDocument = async () => {
+    if (!canCreateDocument) return alert("Document initiation and ownership permissions are required.");
     let documentNumber = newDoc.document_number.trim();
 
     if (!documentNumber && !manualDocumentNumber) {
@@ -581,10 +586,12 @@ export default function DocumentControlLandingPage() {
   };
 
   const reviseDocument = async (doc: ControlledDocument) => {
+    if (!canCreateDocument) return alert("Document initiation and ownership permissions are required.");
     window.location.href = `/documents/changes?source_document_id=${encodeURIComponent(doc.id)}`;
   };
 
   if (loading) return <main style={pageStyle}>Loading Document Control...</main>;
+  if (!documentPermission(documentAccess, "document.view")) return <main style={pageStyle}>Document view permission is required.</main>;
 
   return (
     <main style={pageStyle}>
@@ -714,9 +721,9 @@ export default function DocumentControlLandingPage() {
             <h2 style={{ margin: 0 }}>Document Register</h2>
             <p style={subtleText}>Search, sort, filter, open files, launch workflows, and revise documents.</p>
           </div>
-          <button onClick={() => { window.location.href = "/documents/changes?intent=new"; }} style={primaryButtonStyle}>
+          {canCreateDocument && <button onClick={() => { window.location.href = "/documents/changes?intent=new"; }} style={primaryButtonStyle}>
             Create New Document
-          </button>
+          </button>}
         </div>
 
         <div style={summaryBarStyle}>
@@ -837,7 +844,7 @@ export default function DocumentControlLandingPage() {
                             <a href={`/documents/${doc.id}`} style={primaryLinkStyle}>Workflow</a>
                           ) : null}
 
-                          <button onClick={() => reviseDocument(doc)} style={secondaryButtonStyle}>Revise</button>
+                          {canCreateDocument && <button onClick={() => reviseDocument(doc)} style={secondaryButtonStyle}>Revise</button>}
                         </div>
                       </td>
                     ) : null}
@@ -849,7 +856,7 @@ export default function DocumentControlLandingPage() {
         </div>
       </section>
 
-      <section style={cardStyle}>
+      {canCreateDocument && <section style={cardStyle}>
         <div style={sectionHeaderStyle}>
           <div>
             <h2 style={{ margin: 0 }}>Create / Revise Document</h2>
@@ -939,7 +946,7 @@ export default function DocumentControlLandingPage() {
         ) : (
           <p style={subtleText}>The creation form is collapsed to keep the document register visible. Use “Create New Document” when you need to start a new controlled document.</p>
         )}
-      </section>
+      </section>}
     </main>
   );
 }
