@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
-import { fetchDocumentAccess, documentPermission, type DocumentAccess } from "../../../lib/documentAccess";
+import { fetchDocumentAccess, documentPermission, documentAssignmentAllowed, type DocumentAccess } from "../../../lib/documentAccess";
 import ESignatureModal from "../../../components/ESignatureModal";
 import DocumentSignatures from "../../../components/DocumentSignatures";
 import DocumentImpactAssessment from "../../../components/DocumentImpactAssessment";
@@ -219,7 +219,7 @@ export default function DocumentWorkflowPage() {
   const canCreateDocument = documentPermission(documentAccess,"document.create") && documentPermission(documentAccess,"document.own");
   const canApprove = functionalDocument ? documentPermission(documentAccess,"document.approve") : isApproverRole(userRole);
   const canManage = functionalDocument ? documentPermission(documentAccess,"document.coordinate") : isManagementRole(userRole);
-  const canManageWorkflow = functionalDocument ? (canOwnDocument || canManage) : Boolean(
+  const canManageWorkflow = functionalDocument ? (!doc?.dci_id && (canOwnDocument || canManage)) : Boolean(
     doc ? canUserManageWorkflow(doc, userEmail, userRole) : canManage
   );
 
@@ -261,17 +261,17 @@ export default function DocumentWorkflowPage() {
       doc,
       reviewers: assignedReviewers,
       userEmail: functionalDocument && !canOwnDocument ? "" : userEmail,
-      userRole: functionalDocument ? (canApprove ? "approver" : canManage ? "document_control" : "user") : userRole,
+      userRole: functionalDocument ? (canManage ? "document_control" : "user") : userRole,
     };
 
     return {
-      sendToCollaboration: canTransition({ ...base, transition: "send_to_collaboration" }),
-      completeCollaboration: canTransition({ ...base, transition: "complete_collaboration" }),
-      sendToFormalReview: canTransition({ ...base, transition: "send_to_formal_review" }),
-      finalApprove: canTransition({ ...base, transition: "final_approve" }),
-      makeEffective: canTransition({ ...base, transition: "make_effective" }),
-      reject: canTransition({ ...base, transition: "reject" }),
-      obsolete: canTransition({ ...base, transition: "obsolete" }),
+      sendToCollaboration: functionalDocument&&doc.dci_id?{allowed:false,reason:null}:canTransition({ ...base, transition: "send_to_collaboration" }),
+      completeCollaboration: functionalDocument&&doc.dci_id?{allowed:false,reason:null}:canTransition({ ...base, transition: "complete_collaboration" }),
+      sendToFormalReview: functionalDocument&&doc.dci_id?{allowed:false,reason:null}:canTransition({ ...base, transition: "send_to_formal_review" }),
+      finalApprove: functionalDocument?{allowed:!doc.dci_id&&canApprove&&doc.status==="formal_review"&&assignedReviewers.some(r=>["formal_review","approver"].includes(r.reviewer_type)&&normalizeEmail(r.reviewer_email)===normalizeEmail(userEmail)&&r.review_status==="approved"),reason:null}:canTransition({ ...base, transition: "final_approve" }),
+      makeEffective: functionalDocument?{allowed:!doc.dci_id&&canManage&&doc.status==="approved",reason:null}:canTransition({ ...base, transition: "make_effective" }),
+      reject: functionalDocument?{allowed:!doc.dci_id&&(canManage||canOwnDocument)&&["collaboration","formal_review"].includes(doc.status),reason:null}:canTransition({ ...base, transition: "reject" }),
+      obsolete: functionalDocument?{allowed:canManage&&["release","effective"].includes(doc.status),reason:null}:canTransition({ ...base, transition: "obsolete" }),
       acknowledge: canTransition({ ...base, transition: "acknowledge" }),
       assignTraining: canTransition({ ...base, transition: "assign_training" }),
     };
@@ -881,9 +881,9 @@ export default function DocumentWorkflowPage() {
 
     const currentUser = normalizeEmail(userEmail);
     const assignedUser = normalizeEmail(reviewer.reviewer_email);
-    const canOverrideReviewer = canApprove || canManage;
+    const canOverrideReviewer = !functionalDocument && (canApprove || canManage);
 
-    if (currentUser !== assignedUser && !canOverrideReviewer) {
+    if ((currentUser !== assignedUser && !canOverrideReviewer) || (functionalDocument && (!documentPermission(documentAccess,reviewer.reviewer_type==="collaboration"?"document.collaborate":"document.approve") || reviewer.review_status!=="pending"))) {
       alert("Only the assigned reviewer, Quality/Document Control, Admin, or VP Quality can complete this review.");
       return;
     }
@@ -930,7 +930,7 @@ export default function DocumentWorkflowPage() {
 
         if (docError) throw new Error(docError.message);
 
-        await resetReviewerAssignmentsForResubmission(doc.id);
+        if(!functionalDocument)await resetReviewerAssignmentsForResubmission(doc.id);
       }
 
       await logWorkflowEvent({
@@ -979,7 +979,7 @@ export default function DocumentWorkflowPage() {
     }
 
     try {
-      await validateReviewerEmailsForCompany((data || []).map((reviewer) => reviewer.reviewer_email));
+      for(const reviewer of data||[])await validateReviewerEmailsForCompany([reviewer.reviewer_email],reviewer.reviewer_type);
       for (const reviewer of data || []) {
         const { error: insertError } = await supabase.from("document_assigned_reviewers").insert({
           document_id: doc.id,
@@ -1009,7 +1009,7 @@ export default function DocumentWorkflowPage() {
     fetchData();
   };
 
-  const validateReviewerEmailsForCompany = async (emails: string[]) => {
+  const validateReviewerEmailsForCompany = async (emails: string[], reviewerType="formal_review") => {
     if (!doc?.tenant_id) throw new Error("Unable to resolve this document Company Account.");
     for (const email of emails) {
       const normalized = normalizeEmail(email);
@@ -1020,6 +1020,7 @@ export default function DocumentWorkflowPage() {
       });
       if (error) throw new Error(error.message);
       if (!data) throw new Error(`Reviewer ${normalized} is not an active user of this Company Account.`);
+      if(!await documentAssignmentAllowed(doc.tenant_id,normalized,reviewerType==="collaboration"?"document.collaborate":"document.approve",documentAccess))throw new Error(`Reviewer ${normalized} lacks the required document permission.`);
     }
   };
 
@@ -1046,7 +1047,7 @@ export default function DocumentWorkflowPage() {
       return;
     }
     const reviewerEmail = normalizeEmail(editingReviewer.reviewer_email);
-    try { await validateReviewerEmailsForCompany([reviewerEmail]); }
+    try { await validateReviewerEmailsForCompany([reviewerEmail],editingReviewer.reviewer_type); }
     catch (error: any) { alert(error.message); return; }
     setBusy(true);
     const { error } = await supabase.from("document_assigned_reviewers").update({
@@ -1101,7 +1102,7 @@ export default function DocumentWorkflowPage() {
     }
 
     try {
-      await validateReviewerEmailsForCompany([reviewerEmail]);
+      await validateReviewerEmailsForCompany([reviewerEmail],newReviewer.reviewer_type);
     } catch (error: any) {
       alert(error.message);
       return;
@@ -1218,7 +1219,7 @@ export default function DocumentWorkflowPage() {
       .filter(Boolean);
 
     try {
-      await validateReviewerEmailsForCompany(reviewers);
+      await validateReviewerEmailsForCompany(reviewers,"collaboration");
     } catch (error: any) {
       alert(error.message);
       return;
@@ -1526,7 +1527,7 @@ export default function DocumentWorkflowPage() {
       return;
     }
 
-    await resetReviewerAssignmentsForResubmission(doc.id);
+    if(!functionalDocument)await resetReviewerAssignmentsForResubmission(doc.id);
 
     await logWorkflowEvent({
       eventType: "document_rejected_returned_to_owner",
@@ -1621,7 +1622,7 @@ export default function DocumentWorkflowPage() {
   };
 
   const releaseDocument = async (doc: ControlledDocument) => {
-    if (!canApprove) {
+    if (functionalDocument?!canManage:!canApprove) {
       alert("Only approvers, admins, or VP Quality can release documents.");
       return;
     }
@@ -1782,7 +1783,7 @@ export default function DocumentWorkflowPage() {
   };
 
   const regenerateControlledCopy = async (doc: ControlledDocument) => {
-    if (!canApprove && !canManageWorkflow) {
+    if (functionalDocument?(!canManage||!!doc.dci_id):(!canApprove && !canManageWorkflow)) {
       alert("Only authorized quality, document control, approver, admin, or VP Quality users can regenerate a controlled copy.");
       return;
     }
@@ -1943,7 +1944,7 @@ export default function DocumentWorkflowPage() {
   };
 
   const obsoleteDocument = async (doc: ControlledDocument) => {
-    if (!canApprove) {
+    if (functionalDocument?!canManage:!canApprove) {
       alert("Only approvers, admins, or VP Quality can obsolete documents.");
       return;
     }
@@ -2500,7 +2501,7 @@ export default function DocumentWorkflowPage() {
       </section>
 
       {doc.tenant_id && doc.is_initial_release === false ? (
-        <div id="impact-assessment"><DocumentImpactAssessment documentId={doc.id} tenantId={doc.tenant_id} documentNumber={doc.document_number} revision={doc.revision} status={doc.status} userEmail={userEmail} canManage={canManageWorkflow || canApprove} /></div>
+        <div id="impact-assessment"><DocumentImpactAssessment documentId={doc.id} tenantId={doc.tenant_id} documentNumber={doc.document_number} revision={doc.revision} status={doc.status} userEmail={userEmail} canManage={functionalDocument?canManageWorkflow:(canManageWorkflow || canApprove)} /></div>
       ) : null}
 
       {doc.tenant_id && doc.is_initial_release === false ? (
@@ -2845,6 +2846,7 @@ export default function DocumentWorkflowPage() {
 
       <section style={cardStyle}>
         <h2 style={{ marginTop: 0 }}>Review Records</h2>
+        {functionalDocument&&!doc.dci_id&&assignedReviewers.filter(r=>r.review_status==="pending"&&normalizeEmail(r.reviewer_email)===normalizeEmail(userEmail)&&(r.reviewer_type==="collaboration"?doc.status==="collaboration"&&documentPermission(documentAccess,"document.collaborate"):doc.status==="formal_review"&&documentPermission(documentAccess,"document.approve"))).map(r=><div key={r.id} style={{border:"1px solid #d1d5db",padding:12,marginBottom:10}}><strong>Assigned {r.reviewer_type.replaceAll("_"," ")} review</strong><textarea style={textareaStyle} rows={3} placeholder="Review comments (required to reject)" value={reviewComments[r.id]||""} onChange={e=>setReviewComments(v=>({...v,[r.id]:e.target.value}))}/><input type="file" onChange={e=>setReviewedFiles(v=>({...v,[r.id]:e.target.files?.[0]||null}))}/><div style={buttonRowStyle}><button disabled={busy} style={primaryButtonStyle} onClick={()=>reviewerDecision(r,"approved")}>Approve Review</button><button disabled={busy} style={dangerButtonStyle} onClick={()=>reviewerDecision(r,"rejected")}>Reject Review</button></div></div>)}
         <h3>Collaboration Reviews</h3>
         {collaborationReviews.length === 0 ? <p style={subtleText}>No collaboration reviews.</p> : (
           <ul>
@@ -3064,7 +3066,7 @@ export default function DocumentWorkflowPage() {
             </a>
           ) : null}
 
-          {doc.status === "release" && (canApprove || canManageWorkflow) ? (
+          {doc.status === "release" && (functionalDocument?canManage&&!doc.dci_id:(canApprove || canManageWorkflow)) ? (
             <button
               disabled={generatingControlledCopy}
               onClick={() => regenerateControlledCopy(doc)}
