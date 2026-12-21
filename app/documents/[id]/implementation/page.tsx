@@ -5,11 +5,14 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { supabase } from "../../../../lib/supabaseClient";
 
+import {fetchDocumentAccess,documentPermission,type DocumentAccess} from "../../../../lib/documentAccess";
+import {DOCUMENT_WORKFLOW_EVIDENCE_BUCKET,openDocumentWorkflowEvidence} from "../../../../lib/controlledDocumentStorage";
 export default function DocumentImplementationTaskPage() {
   const params = useParams();
   const searchParams = useSearchParams();
   const documentId = String(params?.id || "");
   const taskId = String(searchParams.get("taskId") || "");
+  const [access,setAccess]=useState<DocumentAccess|null>(null);
   const [task, setTask] = useState<any>(null);
   const [doc, setDoc] = useState<any>(null);
   const [impact, setImpact] = useState<any>(null);
@@ -41,7 +44,7 @@ export default function DocumentImplementationTaskPage() {
       if (docRes.error) throw new Error(docRes.error.message);
       if (!docRes.data) throw new Error("Controlled document not found.");
       if (impactRes.error) throw new Error(impactRes.error.message);
-      setDoc(docRes.data);
+      setAccess(await fetchDocumentAccess(docRes.data.tenant_id));setDoc(docRes.data);
       setImpact(impactRes.data);
     } catch (e: any) {
       alert(e.message);
@@ -59,16 +62,16 @@ export default function DocumentImplementationTaskPage() {
       const file = files[index];
       const safeName = file.name.trim().replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/_+/g, "_");
       const storagePath = `documents/${documentId}/implementation-tasks/${task.id}/${Date.now()}_${index + 1}_${safeName}`;
-      const result = await supabase.storage.from("evidence").upload(storagePath, file, { upsert: false, contentType: file.type || undefined });
+      const bucket=access?.enforced?DOCUMENT_WORKFLOW_EVIDENCE_BUCKET:"evidence";const result = await supabase.storage.from(bucket).upload(storagePath, file, { upsert: false, contentType: file.type || undefined });
       if (result.error) throw new Error(`Unable to upload ${file.name}: ${result.error.message}`);
-      const url = supabase.storage.from("evidence").getPublicUrl(storagePath).data.publicUrl;
-      uploaded.push({ name: file.name, url, storage_path: storagePath, uploaded_at: new Date().toISOString(), uploaded_by: userEmail });
+      const url = access?.enforced?"":supabase.storage.from("evidence").getPublicUrl(storagePath).data.publicUrl;
+      uploaded.push({ bucket,name: file.name, url, storage_path: storagePath, uploaded_at: new Date().toISOString(), uploaded_by: userEmail });
     }
     return [...existing, ...uploaded];
   };
 
   const complete = async () => {
-    if (!task || !doc) return;
+    if (!task || !doc||!documentPermission(access,"document.task.complete")) return;
     if (String(task.assigned_to_email || "").toLowerCase() !== userEmail) {
       alert("Only the assigned task owner can complete this implementation task.");
       return;
@@ -117,7 +120,7 @@ export default function DocumentImplementationTaskPage() {
   if (loading) return <main style={pageStyle}>Loading implementation task...</main>;
   if (!task || !doc) return <main style={pageStyle}><p>Unable to load the implementation task.</p><Link href="/workspace">Return to My Workspace</Link></main>;
 
-  const assigned = String(task.assigned_to_email || "").toLowerCase() === userEmail;
+  const assigned = documentPermission(access,"document.task.complete")&&String(task.assigned_to_email || "").toLowerCase() === userEmail;
   return (
     <main style={pageStyle}>
       <div style={headerStyle}>
@@ -153,7 +156,7 @@ export default function DocumentImplementationTaskPage() {
           <input disabled={!assigned || task.status !== "pending"} type="file" multiple onChange={(e) => setFiles(Array.from(e.target.files || []))} />
         </label>
         {Array.isArray(task.task_attachments) && task.task_attachments.length > 0 ? (
-          <div><strong>Existing evidence:</strong> {task.task_attachments.map((file: any, index: number) => <span key={file.storage_path || index}>{index ? ", " : ""}<a href={file.url} target="_blank" rel="noreferrer">{file.name || `Attachment ${index + 1}`}</a></span>)}</div>
+          <div><strong>Existing evidence:</strong> {task.task_attachments.map((file: any, index: number) => <span key={file.storage_path || index}>{index ? ", " : ""}<button type="button" onClick={()=>openDocumentWorkflowEvidence(file)}>{file.name || `Attachment ${index + 1}`}</button></span>)}</div>
         ) : null}
         {assigned && task.status === "pending" ? <button disabled={busy} onClick={complete} style={buttonStyle}>{busy ? "Submitting..." : "Complete & Submit for Verification"}</button> : null}
       </section>
