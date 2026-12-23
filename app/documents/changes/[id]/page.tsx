@@ -298,7 +298,7 @@ export default function DciWorkspacePage() {
         <h1 style={{margin:"6px 0"}}>{dci.dci_number}{dci.title ? ` — ${dci.title}` : ""}</h1>
         <div style={{color:"#667085"}}>Owner: {dci.owner_email} · Status: <strong>{String(dci.status).replaceAll("_"," ")}</strong> · {dci.release_strategy} release</div>
       </div>
-      <div style={{display:"flex",gap:8}}><a href="/documents/changes" style={secondary}>DCI Register</a>{(dci.status==="release_ready"||dci.status==="released")&&(documentAccess.enforced?documentPermission(documentAccess,"document.coordinate"):documentControlCoordinators.includes(userEmail.trim().toLowerCase()))&&<a href={`/documents/changes/${id}/release`} style={secondary}>Release Readiness</a>}{editable&&<button onClick={withdraw} style={danger}>Withdraw DCI</button>}</div>
+      <div style={{display:"flex",gap:8}}><a href="/documents/changes" style={secondary}>DCI Register</a>{editable&&<button onClick={withdraw} style={danger}>Withdraw DCI</button>}</div>
     </div>
 
     <section style={card}>
@@ -434,6 +434,12 @@ export default function DciWorkspacePage() {
       <h2 style={{marginTop:0}}>DCI Review & Approval</h2>
       <p style={{marginBottom:0,color:"#667085"}}><strong>Package rule:</strong> collaborators and formal approvers review every affected document on this DCI. A collaboration or formal approval decision applies to the complete DCI package, not to individual documents.</p>
     </section>
+
+    {(dci.status==="release_ready"||dci.status==="released")&&(documentAccess.enforced?documentPermission(documentAccess,"document.coordinate"):documentControlCoordinators.includes(userEmail.trim().toLowerCase()))&&<section style={card}>
+      <h2 style={{marginTop:0}}>Controlled Copy &amp; Release</h2>
+      <p style={{color:"#667085"}}>{dci.status==="released"?"The document package has been released.":"Post-approval coordination is complete. Prepare and verify the final controlled copy before release."}</p>
+      <a href={`/documents/changes/${id}/release`} style={{...primary,display:"inline-block",textDecoration:"none"}}>Release Readiness</a>
+    </section>}
   </main>;
 }
 
