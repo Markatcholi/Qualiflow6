@@ -2,6 +2,7 @@
 
 import React,{useEffect,useState} from "react";
 import {supabase} from "../lib/supabaseClient";
+import {trainingCan} from "../lib/trainingAccess";
 
 type Method={id:string;label:string;release_blocking:boolean;acknowledgement_required:boolean;evidence_required:boolean};
 type Req={id:string;rationale:string|null;training_method_id:string;training_methods?:Method|Method[]|null};
@@ -11,6 +12,7 @@ type Assignment={id:string;training_requirement_id:string|null;training_group_id
 
 export default function DocumentTrainingAssignment({documentId,tenantId,documentNumber,revision,userEmail,canCoordinate}:{documentId:string;tenantId:string;documentNumber:string;revision:string;userEmail:string;canCoordinate:boolean}){
  const [reqs,setReqs]=useState<Req[]>([]),[groups,setGroups]=useState<Group[]>([]),[members,setMembers]=useState<Member[]>([]),[assignments,setAssignments]=useState<Assignment[]>([]);
+ const [canAssign,setCanAssign]=useState(false);
  const [forms,setForms]=useState<Record<string,{groupId:string;dueDate:string}>>({}); const [busy,setBusy]=useState(false);
  const load=async()=>{
   const [r,g,m,a]=await Promise.all([
@@ -23,9 +25,11 @@ export default function DocumentTrainingAssignment({documentId,tenantId,document
   setReqs((r.data||[]) as Req[]);setGroups((g.data||[]) as Group[]);setMembers((m.data||[]) as Member[]);setAssignments((a.data||[]) as Assignment[]);
  };
  useEffect(()=>{load().catch(e=>alert(e.message))},[documentId,tenantId]);
+ useEffect(()=>{let cancelled=false;setCanAssign(false);if(canCoordinate&&tenantId)void trainingCan(tenantId,"training.assign").then(allowed=>{if(!cancelled)setCanAssign(allowed)});return()=>{cancelled=true}},[tenantId,canCoordinate]);
  const methodFor=(r:Req)=>Array.isArray(r.training_methods)?r.training_methods[0]:r.training_methods;
  const patch=(id:string,p:Partial<{groupId:string;dueDate:string}>)=>setForms(f=>({...f,[id]:{groupId:f[id]?.groupId||"",dueDate:f[id]?.dueDate||"",...p}}));
  const assign=async(r:Req)=>{
+  if(!canCoordinate||!canAssign||!await trainingCan(tenantId,"training.assign"))return alert("Training assignment permission required.");
   const form=forms[r.id]||{groupId:"",dueDate:""}; if(!form.groupId)return alert("Select a training group.");
   const selected=groups.find(g=>g.id===form.groupId); const groupMembers=members.filter(m=>m.training_group_id===form.groupId);
   if(groupMembers.length===0)return alert("The selected training group has no members.");
@@ -45,7 +49,7 @@ export default function DocumentTrainingAssignment({documentId,tenantId,document
   {reqs.map(r=>{const method=methodFor(r);const related=assignments.filter(a=>a.training_requirement_id===r.id);return <div key={r.id} style={card}>
    <div><strong>{method?.label||"Training"}</strong> — {method?.release_blocking?"Must be completed before release":"May remain open after release"}<div style={subtle}>{r.rationale}</div></div>
    {related.length>0?<div style={summary}>{related.length} individual assignment(s) created · {related.filter(a=>a.status==="completed"||a.status==="waived").length} completed/waived</div>:null}
-   {canCoordinate?<div style={grid}><label style={label}>Training Group<select value={forms[r.id]?.groupId||""} onChange={e=>patch(r.id,{groupId:e.target.value})} style={input}><option value="">Select configured group</option>{groups.map(g=><option key={g.id} value={g.id}>{g.group_name}</option>)}</select></label><label style={label}>Due Date (optional)<input type="date" value={forms[r.id]?.dueDate||""} onChange={e=>patch(r.id,{dueDate:e.target.value})} style={input}/></label><button disabled={busy} onClick={()=>assign(r)} style={button}>Assign Training</button></div>:null}
+   {canCoordinate&&canAssign?<div style={grid}><label style={label}>Training Group<select value={forms[r.id]?.groupId||""} onChange={e=>patch(r.id,{groupId:e.target.value})} style={input}><option value="">Select configured group</option>{groups.map(g=><option key={g.id} value={g.id}>{g.group_name}</option>)}</select></label><label style={label}>Due Date (optional)<input type="date" value={forms[r.id]?.dueDate||""} onChange={e=>patch(r.id,{dueDate:e.target.value})} style={input}/></label><button disabled={busy} onClick={()=>assign(r)} style={button}>Assign Training</button></div>:null}
   </div>})}
  </div>
 }
