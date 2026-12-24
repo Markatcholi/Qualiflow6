@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useState} from "react";
 import {supabase} from "../lib/supabaseClient";
+import {trainingCan} from "../lib/trainingAccess";
 
 type Method={id:string;label:string;release_blocking:boolean;acknowledgement_required:boolean;evidence_required:boolean;is_active:boolean};
 const empty={label:"",release_blocking:false,acknowledgement_required:true,evidence_required:false};
@@ -8,7 +9,7 @@ export default function TrainingMethodsManager({tenantId,onChanged}:{tenantId:st
  const [methods,setMethods]=useState<Method[]>([]);const [form,setForm]=useState(empty);const [editing,setEditing]=useState<Method|null>(null);
  const [busy,setBusy]=useState(false);const [allowed,setAllowed]=useState(false);const [message,setMessage]=useState("");const [showInactive,setShowInactive]=useState(false);
  const load=async()=>{
-  const permission=await supabase.rpc("qualisphere_training_is_coordinator",{p_tenant:tenantId});if(permission.error)throw permission.error;setAllowed(permission.data===true);
+  setAllowed(await trainingCan(tenantId,"training.configure"));
   const result=await supabase.from("training_methods").select("id,label,release_blocking,acknowledgement_required,evidence_required,is_active").eq("tenant_id",tenantId).order("label");if(result.error)throw result.error;setMethods(result.data||[]);
  };
  useEffect(()=>{setMethods([]);setAllowed(false);setEditing(null);setForm(empty);if(tenantId)void load().catch(e=>setMessage(e.message));},[tenantId]);
@@ -49,7 +50,7 @@ export default function TrainingMethodsManager({tenantId,onChanged}:{tenantId:st
    </div>
    <button disabled={busy} onClick={()=>void save()} style={button}>{busy?"Saving…":editing?"Save Method Changes":"Add Training Method"}</button>{editing&&<button onClick={clear}>Cancel Edit</button>}
    {editing&&<p>Changes to completion requirements apply to future training. Existing linked records retain their original settings.</p>}
-  </fieldset>:<p>Training or Document Control Coordinator permission is required to manage methods.</p>}
+  </fieldset>:<p>Training configuration permission is required to manage methods.</p>}
   <label style={{display:"block",marginTop:16}}><input type="checkbox" checked={showInactive} onChange={e=>setShowInactive(e.target.checked)}/> Show inactive methods</label>
   {methods.filter(m=>showInactive||m.is_active).map(m=><div key={m.id} style={{padding:"12px 0",borderBottom:"1px solid #e5e7eb"}}>
    <strong>{m.label}</strong> — {m.is_active?"Active":"Inactive"}
