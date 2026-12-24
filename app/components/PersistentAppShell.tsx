@@ -60,8 +60,9 @@ export default function PersistentAppShell({ children }: { children: React.React
   const [visible, setVisible] = useState(false);
   const [internal, setInternal] = useState(false);
   const [enabled, setEnabled] = useState<Set<string>>(new Set());
-  const [coordinator, setCoordinator] = useState(false);
+  const [canConfigureTraining,setCanConfigureTraining]=useState(false);
   const [canAssignTraining,setCanAssignTraining]=useState(false);
+  const [canViewTraining,setCanViewTraining]=useState(false);
   const [docManager, setDocManager] = useState(false);
   const [companyAdmin, setCompanyAdmin] = useState(false);
   const [legacyInternalAdmin, setLegacyInternalAdmin] = useState(false);
@@ -97,8 +98,9 @@ export default function PersistentAppShell({ children }: { children: React.React
       if (cancelled) return;
       setInternal(t?.is_internal === true);
       setEnabled(new Set((access.data || []).filter((x:any)=>x.is_enabled).map((x:any)=>String(x.module_code).toLowerCase())));
-      setCoordinator(training.data === true);
+      setCanConfigureTraining(trainingAccess.enforced ? trainingAccess.permissions.includes('training.view') && trainingAccess.permissions.includes('training.configure') : training.data===true);
       setCanAssignTraining(trainingAccess.enforced ? trainingAccess.permissions.includes("training.view") && trainingAccess.permissions.includes("training.assign") : training.data===true);
+      setCanViewTraining(trainingAccess.enforced ? trainingAccess.permissions.includes("training.view") : training.data===true);
       setCompanyAdmin(admin.data === true);
       const legacyRole = String(legacy.data?.role || "").toLowerCase().replace(/_/g," ").trim();
       setLegacyInternalAdmin(["admin","administrator","coordinator","approver","vp quality","quality manager"].includes(legacyRole));
@@ -137,7 +139,8 @@ export default function PersistentAppShell({ children }: { children: React.React
   const allowed = (e:Entry) => !e.code || internal || (aliases[e.code] || [e.code]).some(code=>enabled.has(code));
   const childAllowed = (parent:string,e:Entry) => {
     if (parent==="Training" && ["Training Administration","Generate Due Training"].includes(e.name)) return canAssignTraining;
-    if (parent==="Training" && ["Certification Register","Employee Profiles","Compliance Report","Training Intelligence","Signature History"].includes(e.name)) return coordinator;
+    if (parent==="Training" && ["Certification Register","Compliance Report","Training Intelligence","Signature History"].includes(e.name)) return canViewTraining;
+    if (parent==="Training" && e.name==="Employee Profiles") return canConfigureTraining;
     if (parent==="Controlled Documents" && e.name==="Documents Dashboard") return docManager;
     return true;
   };
