@@ -9,7 +9,7 @@ type Doc={id:string;document_number:string;title:string;revision:string;status:s
 type Method={id:string;label:string;acknowledgement_required:boolean;evidence_required:boolean};
 type Existing={document_id:string|null;assigned_to_email:string;status:string|null;source_document_revision:string|null};
 type Candidate={key:string;doc:Doc;employee:Employee;state:string};
-export default function TrainingMatrixAssignment({onAssigned}:{onAssigned:()=>void}) {
+export default function TrainingMatrixAssignment({onAssigned,canConfigure=false}:{onAssigned:()=>void;canConfigure?:boolean}) {
  const [showMethods,setShowMethods]=useState(false);
  const [tenant,setTenant]=useState("");const [rows,setRows]=useState<MatrixRequirement[]>([]);
  const [employees,setEmployees]=useState<Employee[]>([]);const [docs,setDocs]=useState<Doc[]>([]);
@@ -58,8 +58,8 @@ export default function TrainingMatrixAssignment({onAssigned}:{onAssigned:()=>vo
  };
  return <section style={card}>
   <h2 style={{marginTop:0}}>Assign Training From Matrix</h2>
-  <button type="button" disabled={!tenant||busy} onClick={()=>setShowMethods(!showMethods)}>{showMethods?"Close Method Settings":"Manage Training Methods"}</button>
-  {showMethods&&tenant&&<TrainingMethodsManager tenantId={tenant} onChanged={id=>void refreshMethods(id)}/>}
+  {canConfigure&&<button type="button" disabled={!tenant||busy} onClick={()=>setShowMethods(!showMethods)}>{showMethods?"Close Method Settings":"Manage Training Methods"}</button>}
+  {canConfigure&&showMethods&&tenant&&<TrainingMethodsManager tenantId={tenant} onChanged={id=>void refreshMethods(id)}/>}
   <p>Find required employees for one procedure, or required procedures for one employee. Review the list before assigning.</p>
   <div style={grid}>
    <label>Find by<select disabled={busy} value={mode} onChange={e=>{setMode(e.target.value);invalidate();}} style={input}><option value="procedure">Procedure</option><option value="employee">Employee</option></select></label>
