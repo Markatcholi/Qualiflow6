@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useMemo,useState} from "react";
 import {supabase} from "../lib/supabaseClient";
+import {trainingCan} from "../lib/trainingAccess";
 
 type Employee={id:string;tenant_id:string;user_email:string;full_name:string|null;role_name:string|null;department:string|null;manager_email:string|null;active:boolean|null};
 const empty={user_email:"",full_name:"",role_name:"",department:"",manager_email:""};
@@ -12,7 +13,7 @@ export default function TrainingEmployeeProfiles({onChanged}:{onChanged:()=>void
  const norm=(v:string|null)=>String(v||"").trim().toLowerCase();
  const load=async()=>{
   const t=await supabase.rpc("qualisphere_resolve_training_tenant");if(t.error)throw t.error;if(!t.data)throw new Error("Select a company first.");
-  const allowed=await supabase.rpc("qualisphere_training_is_coordinator",{p_tenant:t.data});if(allowed.error)throw allowed.error;if(!allowed.data)throw new Error("Training coordinator permission required.");
+  if(!await trainingCan(t.data,"training.configure"))throw new Error("Training configuration permission required.");
   setTenant(t.data);
   const [e,m,d]=await Promise.all([
    supabase.from("employee_profiles").select("*").eq("tenant_id",t.data).order("user_email"),
