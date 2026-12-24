@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
+import { fetchTrainingAccess } from "../../lib/trainingAccess";
 import TrainingMethodsManager from "../../components/TrainingMethodsManager";
 import TrainingEmployeeProfiles from "../../components/TrainingEmployeeProfiles";
 import TrainingMatrixAssignment from "../../components/TrainingMatrixAssignment";
@@ -111,6 +112,9 @@ export default function TrainingManagementPage() {
   const [userEmail, setUserEmail] = useState("");
   const [userRole, setUserRole] = useState("");
   const [trainingCoordinator, setTrainingCoordinator] = useState(false);
+  const [canAssignTraining,setCanAssignTraining]=useState(false);
+  const [canViewCompanyTraining,setCanViewCompanyTraining]=useState(false);
+  const [canConfigureTraining,setCanConfigureTraining]=useState(false);
   const [trainingMethods,setTrainingMethods]=useState<{id:string;label:string;acknowledgement_required:boolean;evidence_required:boolean}[]>([]);
   const [manualMethod,setManualMethod]=useState("");
   const [trainingTenant,setTrainingTenant]=useState("");
@@ -227,11 +231,15 @@ export default function TrainingManagementPage() {
     const { data: tenant } = await supabase.rpc("qualisphere_resolve_training_tenant");
     if (tenant) {
       setTrainingTenant(tenant);
-      const { data: allowed } = await supabase.rpc("qualisphere_training_is_coordinator", {p_tenant:tenant});
+      const [{data:allowed},access] = await Promise.all([supabase.rpc("qualisphere_training_is_coordinator", {p_tenant:tenant}),fetchTrainingAccess(tenant)]);
       setTrainingCoordinator(allowed === true);
+      const can=(permission:string)=>access.enforced ? access.permissions.includes("training.view") && access.permissions.includes(permission) : allowed===true;
+      setCanAssignTraining(can("training.assign"));
+      setCanViewCompanyTraining(can("training.view"));
+      setCanConfigureTraining(can("training.configure"));
       const result=await supabase.from("training_methods").select("id,label,acknowledgement_required,evidence_required").eq("tenant_id",tenant).eq("is_active",true).order("label");
       if(result.error) alert(result.error.message); else setTrainingMethods(result.data||[]);
-    } else setTrainingCoordinator(false);
+    } else {setTrainingCoordinator(false);setCanAssignTraining(false);setCanViewCompanyTraining(false);setCanConfigureTraining(false);}
 
   };
 
@@ -303,7 +311,7 @@ export default function TrainingManagementPage() {
   const filteredAssignments = useMemo(() => {
     const reportEmails = directReportEmails;
     return assignments.filter((item) => {
-      if (!canManage && item.assigned_to_email.toLowerCase() !== userEmail.toLowerCase() && !reportEmails.has(item.assigned_to_email.toLowerCase())) return false;
+      if (!canViewCompanyTraining && item.assigned_to_email.toLowerCase() !== userEmail.toLowerCase() && !reportEmails.has(item.assigned_to_email.toLowerCase())) return false;
       if (filterTeamPending && (!reportEmails.has(normalizeEmail(item.assigned_to_email)) || ["completed", "waived", "cancelled", "withdrawn"].includes(item.status || ""))) return false;
       const matchesStatus = filterStatus === "all" ||
         (filterStatus === "certification" ? item.training_category === "certification" :
@@ -317,7 +325,7 @@ export default function TrainingManagementPage() {
 
       return matchesStatus && matchesMine;
     });
-  }, [assignments, directReportEmails, canManage, filterStatus, filterMine, filterTeamPending, userEmail]);
+  }, [assignments, directReportEmails, canViewCompanyTraining, filterStatus, filterMine, filterTeamPending, userEmail]);
 
   const metrics = useMemo(() => {
     const open = assignments.filter(
@@ -422,7 +430,7 @@ export default function TrainingManagementPage() {
   }, [documents, assignments, today]);
 
   const sendTrainingDueNotices = async () => {
-    if (sendingTrainingNotices) return;
+    if (!canAssignTraining || sendingTrainingNotices) return;
     setSendingTrainingNotices(true);
     try {
       const { data, error } = await supabase.rpc("qualisphere_send_training_due_notices");
@@ -436,7 +444,7 @@ export default function TrainingManagementPage() {
   };
 
   const generateRecurringCycles = async () => {
-    if (generatingRecurring) return;
+    if (!canAssignTraining || generatingRecurring) return;
     setGeneratingRecurring(true);
     try {
       const { data, error } = await supabase.rpc("qualisphere_generate_recurring_training_cycles");
@@ -477,7 +485,7 @@ export default function TrainingManagementPage() {
 
     if (newAssignment.training_category === "recurring" && (!Number.isInteger(Number(newAssignment.recurrence_months)) || Number(newAssignment.recurrence_months) < 1 || Number(newAssignment.recurrence_months) > 120)) { alert("Recurrence must be between 1 and 120 months."); return; }
 
-    if(!canManage||creatingAssignment)return;
+    if(!canAssignTraining||creatingAssignment)return;
     const method=trainingMethods.find(m=>m.id===manualMethod);
     if(!method||!newAssignment.due_date){alert("Select a training method and due date.");return;}
     const mode=method.evidence_required?(method.acknowledgement_required?"both":"attachment"):"signature";
@@ -793,14 +801,14 @@ export default function TrainingManagementPage() {
         </div>
       </section>
 
-{canManage ? (
+{canAssignTraining ? (
 <section style={{ ...cardStyle, display: activeTrainingSection === "administration" ? undefined : "none" }}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
           <h2 style={{ marginTop: 0 }}>Create Training Assignment</h2>
-          <button type="button" disabled={!trainingTenant||creatingAssignment} onClick={()=>setShowManualMethods(!showManualMethods)}>{showManualMethods?"Close Method Settings":"Manage Training Methods"}</button>
+          {canConfigureTraining&&<button type="button" disabled={!trainingTenant||creatingAssignment} onClick={()=>setShowManualMethods(!showManualMethods)}>{showManualMethods?"Close Method Settings":"Manage Training Methods"}</button>}
         </div>
 
-        {showManualMethods&&trainingTenant&&<TrainingMethodsManager tenantId={trainingTenant} onChanged={id=>void refreshManualMethods(id)}/>}
+        {canConfigureTraining&&showManualMethods&&trainingTenant&&<TrainingMethodsManager tenantId={trainingTenant} onChanged={id=>void refreshManualMethods(id)}/>}
         <div style={{ ...cardStyle, marginBottom: 16, padding: 16 }}>
           {(() => {
             const selectedDocument = documents.find((doc) => String(doc.id) === String(newAssignment.document_id));
@@ -940,7 +948,7 @@ export default function TrainingManagementPage() {
 
 {canManage && activeTrainingSection === "employees" && <TrainingEmployeeProfiles onChanged={()=>{void supabase.from("employee_profiles").select("*").order("user_email",{ascending:true}).then(({data,error})=>{if(error)alert(error.message);else setEmployees(data||[]);});}}/>}
 
-      {canManage && activeTrainingSection === "due" && <section style={cardStyle}>
+      {canAssignTraining && activeTrainingSection === "due" && <section style={cardStyle}>
         <h2 style={{ marginTop: 0 }}>Generate Due Training</h2>
         <p style={subtleText}>Generate eligible recurring cycles, then review existing due and overdue Recurring Training and Read &amp; Acknowledge assignments. Reviewing this list does not send notifications.</p>
         <div style={buttonRowStyle}>
@@ -966,7 +974,7 @@ export default function TrainingManagementPage() {
         </div>
       </section>}
 
-      {canManage && activeTrainingSection === "administration" && <TrainingMatrixAssignment onAssigned={()=>{void supabase.from("training_assignments").select("*").order("created_at",{ascending:false}).then(({data,error})=>{if(error)alert(error.message);else setAssignments(data||[]);});}}/>}
+      {canAssignTraining && activeTrainingSection === "administration" && <TrainingMatrixAssignment canConfigure={canConfigureTraining} onAssigned={()=>{void supabase.from("training_assignments").select("*").order("created_at",{ascending:false}).then(({data,error})=>{if(error)alert(error.message);else setAssignments(data||[]);});}}/>}
 
       <section style={{ ...cardStyle, display: activeTrainingSection === "history" ? undefined : "none" }}>
         <h2 style={{ marginTop: 0 }}>Electronic Signature Records</h2>
