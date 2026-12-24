@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
+import { trainingCan } from "../../../lib/trainingAccess";
 import {trainingEvidenceMode} from "../../../lib/trainingMatrix";
 import ESignatureModal from "../../../components/ESignatureModal";
 import { acknowledgeTraining } from "../../../services/trainingService";
@@ -90,6 +91,7 @@ export default function TrainingAssignmentDetailPage() {
   const [userEmail, setUserEmail] = useState("");
   const [userRole, setUserRole] = useState("");
   const [isTrainingCoordinator, setIsTrainingCoordinator] = useState(false);
+  const [canViewCompanyTraining,setCanViewCompanyTraining]=useState(false);
 
   const [showSignatureModal, setShowSignatureModal] = useState(false);
   const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
@@ -105,12 +107,7 @@ export default function TrainingAssignmentDetailPage() {
     window.open(result.data.signedUrl, "_blank", "noopener,noreferrer");
   };
 
-  const canManage =
-    userRole === "admin" ||
-    userRole === "approver" ||
-    userRole === "vp_quality" ||
-    userRole === "quality" ||
-    userRole === "training_admin";
+  const canManage = canViewCompanyTraining;
 
   const isAssignedUser = useMemo(() => {
     return normalizeEmail(assignment?.assigned_to_email) === normalizeEmail(userEmail);
@@ -121,6 +118,7 @@ export default function TrainingAssignmentDetailPage() {
 
   const canCompleteTraining = Boolean(
     assignment &&
+      !isRegisteredCertification &&
       assignment.status !== "completed" &&
       !isTerminalTraining &&
       isAssignedUser
@@ -167,9 +165,10 @@ export default function TrainingAssignmentDetailPage() {
     setUserRole(data?.role || "user");
     const { data: tenant } = await supabase.rpc("qualisphere_resolve_training_tenant");
     if (tenant) {
-      const { data: permitted } = await supabase.rpc("qualisphere_training_is_coordinator", { p_tenant: tenant });
-      setIsTrainingCoordinator(permitted === true);
-    } else setIsTrainingCoordinator(false);
+      const [record,view]=await Promise.all([trainingCan(tenant,"training.record"),trainingCan(tenant,"training.view")]);
+      setIsTrainingCoordinator(record);
+      setCanViewCompanyTraining(view);
+    } else {setIsTrainingCoordinator(false);setCanViewCompanyTraining(false);}
   };
 
   const fetchData = async () => {
@@ -230,14 +229,14 @@ export default function TrainingAssignmentDetailPage() {
       })
       .eq("id", assignment.id)
       .eq("tenant_id", assignment.tenant_id)
-      .not("status", "in", '("completed","waived","cancelled","withdrawn")');
+      .not("status", "in", '("completed","waived","cancelled","withdrawn")').select("id").single();
     setBusy(false);
     if (error) { alert(error.message); return; }
     await fetchData();
   };
 
   const updateAssignmentStatus = async (status: string) => {
-    if (!assignment) return;
+    if (!assignment || !isAssignedUser || isTerminalTraining || isRegisteredCertification || status!=="in_progress") return;
 
     const payload: any = { status };
 
@@ -245,15 +244,6 @@ export default function TrainingAssignmentDetailPage() {
       payload.training_comments = trainingComments || "Training started.";
     }
 
-    if (status === "waived") {
-      if (!canManage || !isAssignedUser) {
-        alert("Training waiver is not available from another employee\'s record.");
-        return;
-      }
-
-      payload.completed_at = new Date().toISOString();
-      payload.completed_by = userEmail;
-    }
 
     setBusy(true);
 
@@ -338,8 +328,8 @@ export default function TrainingAssignmentDetailPage() {
   const verifySupervisor = async () => {
     if (!assignment) return;
 
-    if (!canManage) {
-      alert("Only training admin, quality, approver, admin, or VP Quality can verify training.");
+    if (!isTrainingCoordinator || isTerminalTraining) {
+      alert("Training record permission required to verify training.");
       return;
     }
 
@@ -470,11 +460,11 @@ export default function TrainingAssignmentDetailPage() {
 
       )}
 
-      {(canCompleteTraining || (isAssignedUser && assignment.status === "assigned") || (canManage && !isTerminalTraining && assignment.supervisor_verification_required && !assignment.supervisor_verified_at)) ? <section style={cardStyle}>
+      {(canCompleteTraining || (isAssignedUser && !isRegisteredCertification && assignment.status === "assigned") || (isTrainingCoordinator && !isTerminalTraining && assignment.supervisor_verification_required && !assignment.supervisor_verified_at)) ? <section style={cardStyle}>
         <h2 style={{ marginTop: 0 }}>Complete Training</h2>
         {canCompleteTraining ? <div style={{ marginBottom: 16 }}><label style={labelStyle}>{assignment.training_category === "recurring" && assignment.approved_evaluation_attachment_required ? "Supervisor-Approved Evaluation Form (required upload)" : ["attachment", "both"].includes(trainingEvidenceMode(assignment)) ? "Supporting Training Evidence (required upload)" : "Supporting Training Evidence (optional upload)"}</label><input type="file" onChange={(e) => setEvidenceFile(e.target.files?.[0] || null)} disabled={busy} style={{ display: "block", marginTop: 8 }} /><p style={subtleText}>{assignment.training_evidence_file_name ? `Existing evidence: ${assignment.training_evidence_file_name}` : assignment.training_category === "recurring" && assignment.approved_evaluation_attachment_required ? "Upload the form already approved by your supervisor outside QualiSphere. No separate supervisor approval task is generated." : "Attach a training form, examination result, or practical assessment if available."}</p></div> : null}
         <div style={actionStackStyle}>
-          {isAssignedUser && assignment.status === "assigned" ? (
+          {isAssignedUser && !isRegisteredCertification && assignment.status === "assigned" ? (
             <button disabled={busy} onClick={() => updateAssignmentStatus("in_progress")} style={primaryButtonStyle}>
               Start Training
             </button>
@@ -486,7 +476,7 @@ export default function TrainingAssignmentDetailPage() {
             </button>
           ) : null}
 
-          {canManage && assignment.supervisor_verification_required ? (
+          {isTrainingCoordinator && !isTerminalTraining && assignment.supervisor_verification_required && !assignment.supervisor_verified_at ? (
             <button disabled={busy} onClick={verifySupervisor} style={secondaryButtonStyle}>
               Supervisor Verify
             </button>
@@ -498,7 +488,7 @@ export default function TrainingAssignmentDetailPage() {
       {canAdminDisposition && (
         <section style={cardStyle}>
           <h2 style={{ marginTop: 0 }}>Training Administration</h2>
-          <p style={subtleText}>Coordinator actions require a reason and do not count as employee completion.</p>
+          <p style={subtleText}>Administrative actions require a reason and do not count as employee completion.</p>
           <div style={actionStackStyle}>
             <button disabled={busy} onClick={() => administrativelyCloseTraining("waived")} style={secondaryButtonStyle}>Waive Training</button>
             <button disabled={busy} onClick={() => administrativelyCloseTraining("cancelled")} style={secondaryButtonStyle}>Cancel Training</button>
@@ -507,6 +497,7 @@ export default function TrainingAssignmentDetailPage() {
         </section>
       )}
 
+      {!isRegisteredCertification && assignment.training_evidence_storage_path && (isAssignedUser||canViewCompanyTraining) && <section style={cardStyle}><h2 style={{marginTop:0}}>Training Evidence</h2><button type="button" onClick={()=>void openCertificateEvidence()}>View {assignment.training_evidence_file_name||"Evidence"}</button>{certificateEvidenceError&&<p role="alert" style={warningStyle}>{certificateEvidenceError}</p>}</section>}
       {!isRegisteredCertification && <section style={cardStyle}>
         <h2 style={{ marginTop: 0 }}>Electronic Signature Record</h2>
 
