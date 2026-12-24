@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { supabase } from "../../../lib/supabaseClient";
+import { trainingCan } from "../../../lib/trainingAccess";
 
 type Doc = { id: string; document_number: string; title: string; revision: string; status: string };
 type Employee = { user_email: string; full_name: string | null; department: string | null; role_name: string | null };
@@ -47,9 +48,7 @@ export default function CertificationRegister() {
       const t = await supabase.rpc("qualisphere_resolve_training_tenant");
       if (t.error || !t.data) throw new Error("No active Training tenant was found.");
       setTenant(t.data);
-      const permission = await supabase.rpc("qualisphere_training_is_coordinator", { p_tenant: t.data });
-      if (permission.error) throw permission.error;
-      setCoordinator(permission.data === true);
+      setCoordinator(await trainingCan(t.data,"training.record"));
       const [d, e, r] = await Promise.all([
         supabase.from("controlled_documents").select("id,document_number,title,revision,status").eq("tenant_id", t.data),
         supabase.from("employee_profiles").select("user_email,full_name,department,role_name").eq("tenant_id", t.data).eq("active", true),
@@ -80,6 +79,7 @@ export default function CertificationRegister() {
 
   const register = async () => {
     if (!coordinator || !tenant || saving) return;
+    if(!await trainingCan(tenant,"training.record")){alert("Training record permission required.");return;}
     const doc = docs.find(d => d.id === documentId);
     const person = employees.find(e => e.user_email.toLowerCase() === employeeEmail.toLowerCase());
     if (!doc || !released(doc.status)) { alert("Select a currently released SOP revision."); return; }
