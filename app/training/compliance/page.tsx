@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { trainingCan } from "../../../lib/trainingAccess";
 import { supabase } from "../../../lib/supabaseClient";
 
 type Assignment = {
@@ -38,8 +39,7 @@ export default function TrainingCompliancePage(){
     if(authError||!auth.user)throw new Error("Please sign in.");
     const {data:tenant,error:tenantError}=await supabase.rpc("qualisphere_resolve_training_tenant");
     if(tenantError||!tenant)throw new Error("No active tenant.");
-    const {data:allowed,error:roleError}=await supabase.rpc("qualisphere_training_is_coordinator",{p_tenant:tenant});
-    if(roleError||allowed!==true)throw new Error("This report is restricted to Training and Document Control Coordinators.");
+    if(!await trainingCan(tenant,"training.view"))throw new Error("Company training view permission required.");
     if(mounted)setAuthorized(true);
     const records:Assignment[]=[];
     for(let offset=0;offset<100000;offset+=1000){
@@ -139,7 +139,7 @@ export default function TrainingCompliancePage(){
  return <main style={{maxWidth:1250,margin:"30px auto",padding:20}}>
   <Link href="/training">← Training Management</Link>
   <h1>Training Compliance Report</h1>
-  <p>Coordinator-only, tenant-scoped training status and completion reporting. Waivers are shown separately from completions.</p>
+  <p>Company-wide, tenant-scoped training status and completion reporting. Waivers are shown separately from completions.</p>
   {loading&&<p>Loading training records…</p>}
   {error&&<p role="alert" style={{color:"crimson"}}>{error}</p>}
   {!loading&&authorized&&!error&&<>
