@@ -3,6 +3,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { trainingCan } from "../../../lib/trainingAccess";
 import { supabase } from "../../../lib/supabaseClient";
 
 type TrainingCertification = {
@@ -103,9 +104,13 @@ export default function TrainingIntelligenceDashboardPage() {
   const [employees, setEmployees] = useState<EmployeeProfile[]>([]);
   const [signatures, setSignatures] = useState<ElectronicSignature[]>([]);
   const [loading, setLoading] = useState(true);
+  const [accessDenied,setAccessDenied]=useState(false);
 
   const fetchData = async () => {
     setLoading(true);
+    const {data:tenant}=await supabase.rpc("qualisphere_resolve_training_tenant");
+    if(!tenant||!await trainingCan(tenant,"training.view")){setAccessDenied(true);setLoading(false);return;}
+    setAccessDenied(false);
 
     const [assignmentRes, matrixRes, docRes, employeeRes, signatureRes, certificationRes] =
       await Promise.all([
@@ -375,6 +380,7 @@ export default function TrainingIntelligenceDashboardPage() {
   }, [assignments, today]);
 
   if (loading) return <main style={pageStyle}>Loading Training Intelligence...</main>;
+  if(accessDenied)return <main style={pageStyle}>Company training view permission required.</main>;
 
   return (
     <main style={pageStyle}>
