@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { supabase } from "../../lib/supabaseClient";
+import { fetchTrainingAccess } from "../../lib/trainingAccess";
 
 type Entry = { name: string; href: string; code?: string; children?: Entry[] };
 const quality: Entry[] = [
@@ -60,6 +61,7 @@ export default function PersistentAppShell({ children }: { children: React.React
   const [internal, setInternal] = useState(false);
   const [enabled, setEnabled] = useState<Set<string>>(new Set());
   const [coordinator, setCoordinator] = useState(false);
+  const [canAssignTraining,setCanAssignTraining]=useState(false);
   const [docManager, setDocManager] = useState(false);
   const [companyAdmin, setCompanyAdmin] = useState(false);
   const [legacyInternalAdmin, setLegacyInternalAdmin] = useState(false);
@@ -84,17 +86,19 @@ export default function PersistentAppShell({ children }: { children: React.React
       if (!m) { if (!cancelled) { setVisible(false); setLoaded(true); } return; }
       const t = Array.isArray(m.tenants) ? m.tenants[0] : m.tenants;
       const tenant = String(m.tenant_id);
-      const [access,training,roles,admin,legacy] = await Promise.all([
+      const [access,training,roles,admin,legacy,trainingAccess] = await Promise.all([
         supabase.from("tenant_module_access").select("module_code,is_enabled").eq("tenant_id",tenant),
         supabase.rpc("qualisphere_training_is_coordinator",{p_tenant:tenant}),
         supabase.from("tenant_user_role_assignments").select("customer_roles(role_name,is_active)").eq("tenant_id",tenant).ilike("user_email",email).eq("is_active",true),
         supabase.rpc("qualisphere_is_company_admin",{p_tenant_id:tenant}),
-        supabase.from("user_roles").select("role").eq("user_email",email).maybeSingle()
+        supabase.from("user_roles").select("role").eq("user_email",email).maybeSingle(),
+        fetchTrainingAccess(tenant)
       ]);
       if (cancelled) return;
       setInternal(t?.is_internal === true);
       setEnabled(new Set((access.data || []).filter((x:any)=>x.is_enabled).map((x:any)=>String(x.module_code).toLowerCase())));
       setCoordinator(training.data === true);
+      setCanAssignTraining(trainingAccess.enforced ? trainingAccess.permissions.includes("training.view") && trainingAccess.permissions.includes("training.assign") : training.data===true);
       setCompanyAdmin(admin.data === true);
       const legacyRole = String(legacy.data?.role || "").toLowerCase().replace(/_/g," ").trim();
       setLegacyInternalAdmin(["admin","administrator","coordinator","approver","vp quality","quality manager"].includes(legacyRole));
@@ -132,7 +136,8 @@ export default function PersistentAppShell({ children }: { children: React.React
       : [];
   const allowed = (e:Entry) => !e.code || internal || (aliases[e.code] || [e.code]).some(code=>enabled.has(code));
   const childAllowed = (parent:string,e:Entry) => {
-    if (parent==="Training" && ["Certification Register","Training Administration","Generate Due Training","Employee Profiles","Compliance Report","Training Intelligence","Signature History"].includes(e.name)) return coordinator;
+    if (parent==="Training" && ["Training Administration","Generate Due Training"].includes(e.name)) return canAssignTraining;
+    if (parent==="Training" && ["Certification Register","Employee Profiles","Compliance Report","Training Intelligence","Signature History"].includes(e.name)) return coordinator;
     if (parent==="Controlled Documents" && e.name==="Documents Dashboard") return docManager;
     return true;
   };
