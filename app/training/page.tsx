@@ -111,7 +111,7 @@ export default function TrainingManagementPage() {
   const [loading, setLoading] = useState(true);
   const [userEmail, setUserEmail] = useState("");
   const [userRole, setUserRole] = useState("");
-  const [trainingCoordinator, setTrainingCoordinator] = useState(false);
+  const [canRecordTraining,setCanRecordTraining]=useState(false);
   const [canAssignTraining,setCanAssignTraining]=useState(false);
   const [canViewCompanyTraining,setCanViewCompanyTraining]=useState(false);
   const [canConfigureTraining,setCanConfigureTraining]=useState(false);
@@ -157,7 +157,7 @@ export default function TrainingManagementPage() {
   };
   const submitCompletion = async () => {
     const assignment=completionAssignment;
-    if (!assignment || savingCompletion) return;
+    if (!assignment || savingCompletion || normalizeEmail(assignment.assigned_to_email)!==normalizeEmail(userEmail)) return;
     const mode=evidenceMode(assignment);
     const attachmentRequired=mode==="attachment" || mode==="both";
     const signatureRequired=mode==="signature" || mode==="both";
@@ -212,7 +212,7 @@ export default function TrainingManagementPage() {
     acknowledgement_required: true,
   });
 
-  const canManage = trainingCoordinator;
+  const canManage = canRecordTraining;
 
   const fetchUser = async () => {
     const { data: userData } = await supabase.auth.getUser();
@@ -232,14 +232,14 @@ export default function TrainingManagementPage() {
     if (tenant) {
       setTrainingTenant(tenant);
       const [{data:allowed},access] = await Promise.all([supabase.rpc("qualisphere_training_is_coordinator", {p_tenant:tenant}),fetchTrainingAccess(tenant)]);
-      setTrainingCoordinator(allowed === true);
       const can=(permission:string)=>access.enforced ? access.permissions.includes("training.view") && access.permissions.includes(permission) : allowed===true;
       setCanAssignTraining(can("training.assign"));
       setCanViewCompanyTraining(can("training.view"));
       setCanConfigureTraining(can("training.configure"));
+      setCanRecordTraining(can("training.record"));
       const result=await supabase.from("training_methods").select("id,label,acknowledgement_required,evidence_required").eq("tenant_id",tenant).eq("is_active",true).order("label");
       if(result.error) alert(result.error.message); else setTrainingMethods(result.data||[]);
-    } else {setTrainingCoordinator(false);setCanAssignTraining(false);setCanViewCompanyTraining(false);setCanConfigureTraining(false);}
+    } else {setCanRecordTraining(false);setCanAssignTraining(false);setCanViewCompanyTraining(false);setCanConfigureTraining(false);}
 
   };
 
@@ -566,8 +566,8 @@ export default function TrainingManagementPage() {
       return;
     }
 
-    if (normalizeEmail(assignment.assigned_to_email) !== normalizeEmail(userEmail) && !canManage) {
-      alert("Only the assigned trainee or training administrator can complete this training.");
+    if (normalizeEmail(assignment.assigned_to_email) !== normalizeEmail(userEmail)) {
+      alert("Only the assigned trainee can acknowledge this training.");
       return;
     }
 
@@ -946,7 +946,7 @@ export default function TrainingManagementPage() {
 
 ) : null}
 
-{canManage && activeTrainingSection === "employees" && <TrainingEmployeeProfiles onChanged={()=>{void supabase.from("employee_profiles").select("*").order("user_email",{ascending:true}).then(({data,error})=>{if(error)alert(error.message);else setEmployees(data||[]);});}}/>}
+{canConfigureTraining && activeTrainingSection === "employees" && <TrainingEmployeeProfiles onChanged={()=>{void supabase.from("employee_profiles").select("*").order("user_email",{ascending:true}).then(({data,error})=>{if(error)alert(error.message);else setEmployees(data||[]);});}}/>}
 
       {canAssignTraining && activeTrainingSection === "due" && <section style={cardStyle}>
         <h2 style={{ marginTop: 0 }}>Generate Due Training</h2>
