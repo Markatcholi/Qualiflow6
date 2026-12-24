@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
+import {trainingCan} from "../lib/trainingAccess";
 import { MatrixRequirement, TrainingAudience, buildTrainingAudienceTargets, normalizeTrainingValue as norm } from "../lib/trainingMatrix";
 
 type Audience = TrainingAudience & { roleDraft?: string };
@@ -23,7 +24,7 @@ export default function TrainingMatrixMasterData({tenantId}:{tenantId:string}) {
    supabase.from("controlled_documents").select("document_number,title").eq("tenant_id",tenantId).order("document_number"),
    supabase.from("employee_profiles").select("department,role_name").eq("tenant_id",tenantId).eq("active",true),
    supabase.from("md_departments").select("label").eq("tenant_id",tenantId).order("label"),
-   supabase.rpc("qualisphere_training_is_coordinator",{p_tenant:tenantId})
+   trainingCan(tenantId,"training.configure").then(data=>({data,error:null}))
   ]);
   for(const r of [m,d,e,departments,permission]) if(r.error) throw r.error;
   setCanManage(permission.data===true);
@@ -43,7 +44,7 @@ export default function TrainingMatrixMasterData({tenantId}:{tenantId:string}) {
   setMessage("");
  };
  const save=async(disable=false)=>{
-  if(!canManage)return setMessage("Training coordinator permission is required to change procedure audiences.");
+  if(!canManage)return setMessage("Training configuration permission is required to change procedure audiences.");
   if(!documentNumber)return setMessage("Select a procedure.");
   if(!disable&&!allEmployees&&!audiences.length)return setMessage("Add at least one department, or select All employees.");
   setSaving(true);setMessage("");
@@ -56,7 +57,7 @@ export default function TrainingMatrixMasterData({tenantId}:{tenantId:string}) {
  };
  return <section style={card}>
   <h2 style={{marginTop:0}}>Training Matrix</h2>
-  {!canManage&&<p>Read only. A Training Coordinator or Document Control Coordinator may change procedure audiences.</p>}
+  {!canManage&&<p>Read only. Training configuration permission is required to change procedure audiences.</p>}
   <p>Choose a procedure, then the employees who require it. Training is assigned separately by a coordinator.</p>
   <label>Procedure<select disabled={saving||!canManage} value={documentNumber} onChange={e=>{setDocumentNumber(e.target.value);setAudiences([]);setAllEmployees(false);if(e.target.value)edit(e.target.value);}} style={input}><option value="">Select procedure</option>{procedureOptions.map(d=><option key={d.document_number} value={d.document_number}>{d.document_number}{d.title?` — ${d.title}`:""}</option>)}</select></label>
   <label><input disabled={saving||!canManage} type="checkbox" checked={allEmployees} onChange={e=>setAllEmployees(e.target.checked)}/> All active employees in this company</label>
