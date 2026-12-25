@@ -48,6 +48,7 @@ export default function CertificationRegister() {
       const t = await supabase.rpc("qualisphere_resolve_training_tenant");
       if (t.error || !t.data) throw new Error("No active Training tenant was found.");
       setTenant(t.data);
+      if(!await trainingCan(t.data,"training.view")){setCoordinator(false);setRecords([]);throw new Error("Company training view permission required.");}
       setCoordinator(await trainingCan(t.data,"training.record"));
       const [d, e, r] = await Promise.all([
         supabase.from("controlled_documents").select("id,document_number,title,revision,status").eq("tenant_id", t.data),
