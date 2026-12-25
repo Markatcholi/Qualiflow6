@@ -114,6 +114,7 @@ export default function TrainingManagementPage() {
   const [canRecordTraining,setCanRecordTraining]=useState(false);
   const [canAssignTraining,setCanAssignTraining]=useState(false);
   const [canViewCompanyTraining,setCanViewCompanyTraining]=useState(false);
+  const [canOwnTraining,setCanOwnTraining]=useState(false);
   const [canConfigureTraining,setCanConfigureTraining]=useState(false);
   const [trainingMethods,setTrainingMethods]=useState<{id:string;label:string;acknowledgement_required:boolean;evidence_required:boolean}[]>([]);
   const [manualMethod,setManualMethod]=useState("");
@@ -157,7 +158,7 @@ export default function TrainingManagementPage() {
   };
   const submitCompletion = async () => {
     const assignment=completionAssignment;
-    if (!assignment || savingCompletion || normalizeEmail(assignment.assigned_to_email)!==normalizeEmail(userEmail)) return;
+    if (!assignment || savingCompletion || !canOwnTraining || normalizeEmail(assignment.assigned_to_email)!==normalizeEmail(userEmail)) return;
     const mode=evidenceMode(assignment);
     const attachmentRequired=mode==="attachment" || mode==="both";
     const signatureRequired=mode==="signature" || mode==="both";
@@ -235,11 +236,12 @@ export default function TrainingManagementPage() {
       const can=(permission:string)=>access.enforced ? access.permissions.includes("training.view") && access.permissions.includes(permission) : allowed===true;
       setCanAssignTraining(can("training.assign"));
       setCanViewCompanyTraining(can("training.view"));
+      setCanOwnTraining(!access.enforced||access.permissions.includes("training.complete_own"));
       setCanConfigureTraining(can("training.configure"));
       setCanRecordTraining(can("training.record"));
       const result=await supabase.from("training_methods").select("id,label,acknowledgement_required,evidence_required").eq("tenant_id",tenant).eq("is_active",true).order("label");
       if(result.error) alert(result.error.message); else setTrainingMethods(result.data||[]);
-    } else {setCanRecordTraining(false);setCanAssignTraining(false);setCanViewCompanyTraining(false);setCanConfigureTraining(false);}
+    } else {setCanRecordTraining(false);setCanAssignTraining(false);setCanViewCompanyTraining(false);setCanOwnTraining(false);setCanConfigureTraining(false);}
 
   };
 
@@ -311,8 +313,10 @@ export default function TrainingManagementPage() {
   const filteredAssignments = useMemo(() => {
     const reportEmails = directReportEmails;
     return assignments.filter((item) => {
-      if (!canViewCompanyTraining && item.assigned_to_email.toLowerCase() !== userEmail.toLowerCase() && !reportEmails.has(item.assigned_to_email.toLowerCase())) return false;
-      if (filterTeamPending && (!reportEmails.has(normalizeEmail(item.assigned_to_email)) || ["completed", "waived", "cancelled", "withdrawn"].includes(item.status || ""))) return false;
+      const mine=normalizeEmail(item.assigned_to_email)===normalizeEmail(userEmail);
+      const pendingReport=reportEmails.has(normalizeEmail(item.assigned_to_email))&&!["completed","waived","cancelled","withdrawn","effectiveness_complete"].includes(item.status||"");
+      if(!canViewCompanyTraining && !(filterTeamPending ? pendingReport : canOwnTraining&&mine))return false;
+      if (filterTeamPending && (!reportEmails.has(normalizeEmail(item.assigned_to_email)) || ["completed", "waived", "cancelled", "withdrawn", "effectiveness_complete"].includes(item.status || ""))) return false;
       const matchesStatus = filterStatus === "all" ||
         (filterStatus === "certification" ? item.training_category === "certification" :
         filterStatus === "recurring" ? item.training_category === "recurring" :
@@ -325,7 +329,7 @@ export default function TrainingManagementPage() {
 
       return matchesStatus && matchesMine;
     });
-  }, [assignments, directReportEmails, canViewCompanyTraining, filterStatus, filterMine, filterTeamPending, userEmail]);
+  }, [assignments, directReportEmails, canViewCompanyTraining, canOwnTraining, filterStatus, filterMine, filterTeamPending, userEmail]);
 
   const metrics = useMemo(() => {
     const open = assignments.filter(
@@ -566,7 +570,7 @@ export default function TrainingManagementPage() {
       return;
     }
 
-    if (normalizeEmail(assignment.assigned_to_email) !== normalizeEmail(userEmail)) {
+    if (!canOwnTraining || normalizeEmail(assignment.assigned_to_email) !== normalizeEmail(userEmail)) {
       alert("Only the assigned trainee can acknowledge this training.");
       return;
     }
@@ -746,8 +750,10 @@ export default function TrainingManagementPage() {
       </section>
 
       <section style={{ ...cardStyle, display: activeTrainingSection === "assignments" ? undefined : "none" }}>
-        <h2 style={{ marginTop: 0 }}>{filterTeamPending ? "My Team Pending Training" : "Training Assignments"}</h2>
-        {filterTeamPending && <button type="button" onClick={() => setFilterTeamPending(false)}>Show All Accessible Training</button>}
+        <h2 style={{ marginTop: 0 }}>{filterTeamPending ? "My Team Pending Training" : canViewCompanyTraining ? "Training Assignments" : "My Training Assignments"}</h2>
+        {filterTeamPending && <button type="button" onClick={() => {setFilterTeamPending(false);setFilterMine(false)}}>{canViewCompanyTraining?"Show All Accessible Training":"Show My Training"}</button>}
+        {!filterTeamPending&&directReportEmails.size>0&&<button type="button" onClick={()=>{setFilterTeamPending(true);setFilterMine(false);setFilterStatus("all")}}>View My Team Pending Training</button>}
+        {!canOwnTraining&&!canViewCompanyTraining&&!filterTeamPending&&<p style={subtleText}>Personal training permission is required. Ask your company administrator to assign the Training User role.</p>}
 
         <div style={filterRowStyle}>
           <select
@@ -764,14 +770,14 @@ export default function TrainingManagementPage() {
             ))}</optgroup>
           </select>
 
-          <label>
+          {canViewCompanyTraining&&<label>
             <input
               type="checkbox"
               checked={filterMine}
               onChange={(e) => { setFilterMine(e.target.checked); if (e.target.checked) setFilterTeamPending(false); }}
             />{" "}
             My Training Only
-          </label>
+          </label>}
         </div>
 
         <div style={{ overflowX: "auto" }}>
@@ -976,7 +982,7 @@ export default function TrainingManagementPage() {
 
       {canAssignTraining && activeTrainingSection === "administration" && <TrainingMatrixAssignment canConfigure={canConfigureTraining} onAssigned={()=>{void supabase.from("training_assignments").select("*").order("created_at",{ascending:false}).then(({data,error})=>{if(error)alert(error.message);else setAssignments(data||[]);});}}/>}
 
-      <section style={{ ...cardStyle, display: activeTrainingSection === "history" ? undefined : "none" }}>
+      <section style={{ ...cardStyle, display: canViewCompanyTraining && activeTrainingSection === "history" ? undefined : "none" }}>
         <h2 style={{ marginTop: 0 }}>Electronic Signature Records</h2>
         {signatures.length === 0 ? (
           <p style={subtleText}>No electronic signature records found yet.</p>
