@@ -12,6 +12,7 @@ export async function fetchTrainingAccess(tenantId: string): Promise<TrainingAcc
 
 export async function trainingCan(tenantId: string, permission: string): Promise<boolean> {
   const access=await fetchTrainingAccess(tenantId);
+  if(permission==="training.complete_own") return !access.enforced || access.permissions.includes(permission);
   if(access.enforced) return access.permissions.includes("training.view") && access.permissions.includes(permission);
   const {data,error}=await supabase.rpc("qualisphere_training_is_coordinator",{p_tenant:tenantId});
   return !error && data===true;
