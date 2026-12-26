@@ -108,6 +108,7 @@ export default function DocumentControlLandingPage() {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [showHistoricalRevisions, setShowHistoricalRevisions] = useState(false);
   const [showActions, setShowActions] = useState(false);
+  const showManagementActions = canCreateDocument && showActions;
   const [opening, setOpening] = useState<string | null>(null);
   const [fileError, setFileError] = useState("");
   const [autoGeneratingNumber, setAutoGeneratingNumber] = useState(false);
@@ -742,14 +743,16 @@ export default function DocumentControlLandingPage() {
             Show Historical Revisions
           </label>
 
-          <label style={{ fontWeight: 700 }}>
-            <input
-              type="checkbox"
-              checked={showActions}
-              onChange={(e) => setShowActions(e.target.checked)}
-            />{" "}
-            Show Actions
-          </label>
+          {canCreateDocument && (
+            <label style={{ fontWeight: 700 }}>
+              <input
+                type="checkbox"
+                checked={showActions}
+                onChange={(e) => setShowActions(e.target.checked)}
+              />{" "}
+              Show Actions
+            </label>
+          )}
 
           <span style={smallTextStyle}>
             Superseded and obsolete documents are hidden by default unless this option is selected.
@@ -792,19 +795,20 @@ export default function DocumentControlLandingPage() {
                 <th style={thStyle}>Revision</th>
                 <th style={thStyle}>Workflow Status</th>
                 <th style={thStyle}>Effective Date</th>
-                {showActions ? <th style={thStyle}>Actions</th> : null}
+                {showManagementActions ? <th style={thStyle}>Actions</th> : null}
               </tr>
             </thead>
             <tbody>
               {filteredDocuments.length === 0 ? (
                 <tr>
-                  <td colSpan={showActions ? 6 : 5} style={tdStyle}>No documents match the current filter.</td>
+                  <td colSpan={showManagementActions ? 6 : 5} style={tdStyle}>No documents match the current filter.</td>
                 </tr>
               ) : (
                 filteredDocuments.map((doc) => {
                   const target = repositoryFile(doc);
                   const master = repositoryMasterFile(doc, canCreateDocument);
                   const group = repositoryGroup(doc.status);
+                  const canRevise = canReviseRepositoryDocument(doc.status, canCreateDocument);
                   return (
                   <tr key={doc.id}>
                     <td style={tdStyle}>
@@ -820,28 +824,16 @@ export default function DocumentControlLandingPage() {
                       <StatusBadge status={doc.status} />
                     </td>
                     <td style={tdStyle}>{doc.effective_date || "N/A"}</td>
-                    {showActions ? (
+                    {showManagementActions ? (
                       <td style={tdStyle}>
                         <div style={actionButtonGroupStyle}>
-                          {target ? (
-                            <button type="button" disabled={opening !== null} onClick={() => void openFile(doc)} style={{ ...smallLinkButtonStyle, border: "none", cursor: "pointer" }}>
-                              {opening === `${doc.id}:primary` ? "Opening..." : group === "released" ? "Open Controlled Copy" : target.label}
-                            </button>
-                          ) : (
-                            <span style={disabledActionStyle}>{missingRepositoryFileLabel(doc.status)}</span>
-                          )}
-
                           {master && (
                             <button type="button" disabled={opening !== null} onClick={() => void openFile(doc, true)} style={{ ...smallLinkButtonStyle, border: "none", cursor: "pointer" }}>
                               {opening === `${doc.id}:master` ? "Opening..." : master.label}
                             </button>
                           )}
-
-                          {group !== "historical" ? (
-                            <a href={`/documents/${doc.id}`} style={primaryLinkStyle}>Workflow</a>
-                          ) : null}
-
-                          {canReviseRepositoryDocument(doc.status, canCreateDocument) && <button onClick={() => reviseDocument(doc)} style={secondaryButtonStyle}>Revise</button>}
+                          {canRevise && <button onClick={() => reviseDocument(doc)} style={secondaryButtonStyle}>Revise</button>}
+                          {!master && !canRevise && <span style={smallTextStyle}>—</span>}
                         </div>
                       </td>
                     ) : null}
