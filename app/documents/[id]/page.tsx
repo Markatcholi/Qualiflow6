@@ -1633,7 +1633,7 @@ export default function DocumentWorkflowPage() {
       return;
     }
 
-    if (!doc.release_pdf_file_url && !releasePdfFile) {
+    if (!doc.release_pdf_file_path && !doc.release_pdf_file_url && !releasePdfFile) {
       alert("A final release PDF is required before releasing the controlled document.");
       return;
     }
@@ -1699,19 +1699,45 @@ export default function DocumentWorkflowPage() {
         await uploadReleasePdf(doc, { refreshAfterUpload: false });
       }
 
-      const { error } = await supabase
+      // Prepare the stamped PDF before changing either revision's lifecycle status.
+      const controlledCopyResult = await generateControlledCopy({
+        documentId: doc.id,
+        generatedBy: userEmail || "system",
+        stageForRelease: { effectiveDate },
+      });
+      const releasedAt = new Date().toISOString();
+      let releaseRequest = supabase
         .from("controlled_documents")
         .update({
           status: "release",
           effective_date: effectiveDate,
           release_comments: releaseComment,
           release_approved_by: userEmail,
-          release_approved_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
+          release_approved_at: releasedAt,
+          controlled_copy_file_name: controlledCopyResult.fileName,
+          controlled_copy_file_path: controlledCopyResult.filePath,
+          controlled_copy_file_url: null,
+          controlled_copy_generated_by: userEmail,
+          controlled_copy_generated_at: releasedAt,
+          updated_at: releasedAt,
         })
-        .eq("id", doc.id);
-
-      if (error) throw new Error(error.message);
+        .eq("id", doc.id)
+        .eq("status", "approved");
+      // Refuse to publish a copy if the source PDF changed during preparation.
+      releaseRequest = controlledCopyResult.sourcePath
+        ? releaseRequest.eq("release_pdf_file_path", controlledCopyResult.sourcePath)
+        : releaseRequest.is("release_pdf_file_path", null);
+      if (!controlledCopyResult.sourcePath) {
+        releaseRequest = controlledCopyResult.sourceUrl
+          ? releaseRequest.eq("release_pdf_file_url", controlledCopyResult.sourceUrl)
+          : releaseRequest.is("release_pdf_file_url", null);
+      }
+      const { error } = await releaseRequest.select("id").single();
+      if (error) {
+        // Staged files have unique paths. Storage policy protects any committed reference.
+        await supabase.storage.from("controlled-documents").remove([controlledCopyResult.filePath]);
+        throw new Error(error.message);
+      }
 
       await logWorkflowEvent({
         eventType: "document_released",
@@ -1719,30 +1745,13 @@ export default function DocumentWorkflowPage() {
         toStatus: "release",
         comments: releaseComment,
       });
-
-      const controlledCopyResult = await generateControlledCopy({
-        documentId: doc.id,
-        generatedBy: userEmail || "system",
-      });
-
       await logWorkflowEvent({
         eventType: "controlled_copy_generated",
         fromStatus: "approved",
         toStatus: "release",
         comments: "Controlled copy generated automatically during release from the final release PDF.",
-        metadata: controlledCopyResult,
+        metadata: { fileName: controlledCopyResult.fileName, filePath: controlledCopyResult.filePath, fileUrl: controlledCopyResult.fileUrl },
       });
-
-      if (doc.superseded_document_id) {
-        await supabase
-          .from("controlled_documents")
-          .update({
-            status: "superseded",
-            superseded_by_document_id: doc.id,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", doc.superseded_document_id);
-      }
 
       if (doc.training_required) {
         try {
