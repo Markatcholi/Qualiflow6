@@ -59,7 +59,6 @@ type QuickFilter =
   | "awaiting_my_review"
   | "in_workflow"
   | "released"
-  | "historical"
   | "rejected"
   | "my_rejected_documents";
 
@@ -82,6 +81,17 @@ const DOCUMENT_TYPES = [
   "Other",
 ];
 
+const STATUSES = [
+  "draft",
+  "collaboration",
+  "formal_review",
+  "approved",
+  "release",
+  "rejected",
+  "obsolete",
+  "superseded",
+];
+
 export default function DocumentControlLandingPage() {
   const [documents, setDocuments] = useState<ControlledDocument[]>([]);
   const [assignedReviewers, setAssignedReviewers] = useState<AssignedReviewer[]>([]);
@@ -92,13 +102,12 @@ export default function DocumentControlLandingPage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [filterStatus, setFilterStatus] = useState("all");
-  const [quickFilter, setQuickFilter] = useState<QuickFilter>("released");
-  const [sortBy, setSortBy] = useState<SortOption>("document_number");
+  const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
+  const [sortBy, setSortBy] = useState<SortOption>("newest");
   const [search, setSearch] = useState("");
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [showHistoricalRevisions, setShowHistoricalRevisions] = useState(false);
   const [showActions, setShowActions] = useState(false);
-  const [filterType, setFilterType] = useState("");
-  const [filterDepartment, setFilterDepartment] = useState("");
   const [opening, setOpening] = useState<string | null>(null);
   const [fileError, setFileError] = useState("");
   const [autoGeneratingNumber, setAutoGeneratingNumber] = useState(false);
@@ -176,10 +185,7 @@ export default function DocumentControlLandingPage() {
 
   useEffect(() => {
     const initialSearch = new URLSearchParams(window.location.search).get("search");
-    if (initialSearch) {
-      setSearch(initialSearch);
-      setQuickFilter("all");
-    }
+    if (initialSearch) setSearch(initialSearch);
     fetchData();
   }, []);
 
@@ -218,12 +224,19 @@ export default function DocumentControlLandingPage() {
     return new Set(myOpenReviewAssignments.map((reviewer) => reviewer.document_id));
   }, [myOpenReviewAssignments]);
 
-  const registerSummary = useMemo(() => ({
-    total: documents.length,
-    released: documents.filter(doc => repositoryGroup(doc.status) === "released").length,
-    inWorkflow: documents.filter(doc => repositoryGroup(doc.status) === "in_workflow").length,
-    historical: documents.filter(doc => repositoryGroup(doc.status) === "historical").length,
-  }), [documents]);
+  const registerSummary = useMemo(() => {
+    const inWorkflow = documents.filter(
+      (doc) => doc.status === "collaboration" || doc.status === "formal_review" || doc.status === "approved"
+    ).length;
+
+    return {
+      total: documents.length,
+      released: documents.filter((doc) => doc.status === "release" || doc.status === "effective").length,
+      inWorkflow,
+      rejected: documents.filter((doc) => doc.status === "rejected").length,
+      obsolete: documents.filter((doc) => doc.status === "obsolete" || doc.status === "superseded").length,
+    };
+  }, [documents]);
 
   const documentReviewStats = useMemo(() => {
     const stats = new Map<
@@ -279,23 +292,6 @@ export default function DocumentControlLandingPage() {
     return stats;
   }, [documents, assignedReviewers, userEmail]);
 
-  const clearFilters = () => {
-    setSearch("");
-    setFilterStatus("all");
-    setFilterType("");
-    setFilterDepartment("");
-  };
-
-  const selectView = (view: QuickFilter, jump = false) => {
-    setQuickFilter(view);
-    setFilterStatus("all");
-    setFileError("");
-    if (jump) {
-      clearFilters();
-      document.getElementById("document-register")?.scrollIntoView({ block: "start" });
-    }
-  };
-
   const openFile = async (doc: ControlledDocument, master = false) => {
     const target = master ? repositoryMasterFile(doc, canCreateDocument) : repositoryFile(doc);
     if (!target) return;
@@ -319,35 +315,61 @@ export default function DocumentControlLandingPage() {
     }
   };
 
-  const viewDocuments = useMemo(() => {
-    const currentUser = normalizeEmail(userEmail);
-    return documents.filter(doc => {
-      const group = repositoryGroup(doc.status);
-      const isMine = !!currentUser && (normalizeEmail(doc.owner_email) === currentUser || normalizeEmail(doc.created_by) === currentUser);
-      switch (quickFilter) {
-        case "released": return group === "released";
-        case "in_workflow": return group === "in_workflow";
-        case "historical": return group === "historical";
-        case "my_documents": return isMine && group !== "historical";
-        case "awaiting_my_review": return myReviewDocumentIds.has(doc.id) && group !== "historical";
-        case "rejected": return doc.status === "rejected";
-        case "my_rejected_documents": return isMine && doc.status === "rejected";
-        default: return true;
-      }
-    });
-  }, [documents, quickFilter, userEmail, myReviewDocumentIds]);
-
-  const documentTypes = useMemo(() => Array.from(new Set(documents.map(doc => doc.document_type).filter((value): value is string => !!value))).sort(), [documents]);
-  const departments = useMemo(() => Array.from(new Set(documents.map(doc => doc.department).filter((value): value is string => !!value))).sort(), [documents]);
-  const statuses = useMemo(() => Array.from(new Set(viewDocuments.map(doc => doc.status))).sort(), [viewDocuments]);
-
   const filteredDocuments = useMemo(() => {
-    const filtered = viewDocuments.filter(doc => {
-      const text = [doc.document_number, doc.title, doc.document_type, doc.revision, doc.department, doc.process_area].join(" ").toLowerCase();
-      return (filterStatus === "all" || doc.status === filterStatus)
-        && (!filterType || doc.document_type === filterType)
-        && (!filterDepartment || doc.department === filterDepartment)
-        && search.trim().toLowerCase().split(/\s+/).every(term => text.includes(term));
+    const currentUser = normalizeEmail(userEmail);
+
+    const filtered = documents.filter((doc) => {
+      const matchesStatus = filterStatus === "all" || doc.status === filterStatus;
+      const text = `${doc.document_number} ${doc.title} ${doc.document_type} ${doc.revision} ${doc.department} ${doc.process_area}`.toLowerCase();
+      const matchesSearch = text.includes(search.toLowerCase());
+
+      let matchesQuickFilter = true;
+
+      if (quickFilter === "my_documents") {
+        matchesQuickFilter =
+          normalizeEmail(doc.owner_email) === currentUser ||
+          normalizeEmail(doc.created_by) === currentUser;
+      }
+
+      if (quickFilter === "awaiting_my_review") {
+        matchesQuickFilter = myReviewDocumentIds.has(doc.id);
+      }
+
+      if (quickFilter === "in_workflow") {
+        matchesQuickFilter =
+          doc.status === "collaboration" ||
+          doc.status === "formal_review" ||
+          doc.status === "approved";
+      }
+
+      if (quickFilter === "released") {
+        matchesQuickFilter = doc.status === "release" || doc.status === "effective";
+      }
+
+      if (quickFilter === "rejected") {
+        matchesQuickFilter = doc.status === "rejected";
+      }
+
+      if (quickFilter === "my_rejected_documents") {
+        matchesQuickFilter =
+          doc.status === "rejected" &&
+          (
+            normalizeEmail(doc.owner_email) === currentUser ||
+            normalizeEmail(doc.created_by) === currentUser
+          );
+      }
+
+      const isHistoricalRevision =
+        doc.status === "superseded" ||
+        doc.status === "obsolete";
+
+      const matchesHistoricalFilter =
+        showHistoricalRevisions ||
+        !isHistoricalRevision ||
+        filterStatus === "superseded" ||
+        filterStatus === "obsolete";
+
+      return matchesStatus && matchesSearch && matchesQuickFilter && matchesHistoricalFilter;
     });
 
     return [...filtered].sort((a, b) => {
@@ -373,7 +395,16 @@ export default function DocumentControlLandingPage() {
 
       return String(b.created_at || "").localeCompare(String(a.created_at || ""));
     });
-  }, [viewDocuments, filterStatus, filterType, filterDepartment, search, sortBy]);
+  }, [
+    documents,
+    filterStatus,
+    search,
+    quickFilter,
+    sortBy,
+    userEmail,
+    myReviewDocumentIds,
+    showHistoricalRevisions,
+  ]);
 
   const myRejectedDocuments = useMemo(() => {
     const currentUser = normalizeEmail(userEmail);
@@ -557,7 +588,7 @@ export default function DocumentControlLandingPage() {
           <div style={eyebrowStyle}>DOCUMENT CONTROL</div>
           <h1 style={{ margin: "6px 0" }}>Controlled Documents</h1>
           <p style={subtleText}>
-            Find current controlled documents or review documents in workflow and historical revisions.
+            Search, open, review, revise, and create controlled document workflows.
           </p>
         </div>
       </header>
@@ -581,138 +612,6 @@ export default function DocumentControlLandingPage() {
         </div>
       </section>
 
-      <section id="document-register" style={cardStyle}>
-        <div style={sectionHeaderStyle}>
-          <div>
-            <h2 style={{ margin: 0 }}>Document Repository</h2>
-            <p style={subtleText}>Select a document view and open its designated copy.</p>
-          </div>
-          {canCreateDocument && <button onClick={() => { window.location.href = "/documents/changes?intent=new"; }} style={primaryButtonStyle}>
-            Create New Document
-          </button>}
-        </div>
-
-        <div style={quickFilterRowStyle} aria-label="Repository views">
-          {([
-            ["released", `Current Released (${registerSummary.released})`],
-            ["in_workflow", `In Workflow (${registerSummary.inWorkflow})`],
-            ["historical", `Historical (${registerSummary.historical})`],
-            ["all", `All Revisions (${registerSummary.total})`],
-          ] as [QuickFilter, string][]).map(([view, label]) => (
-            <button key={view} type="button" aria-pressed={quickFilter === view} onClick={() => selectView(view)} style={quickFilter === view ? activeFilterButtonStyle : filterButtonStyle}>{label}</button>
-          ))}
-        </div>
-
-        <div style={quickFilterRowStyle}>
-          {([
-            ["my_documents", "My Documents"],
-            ["awaiting_my_review", "Awaiting My Review"],
-            ["rejected", "Rejected"],
-            ["my_rejected_documents", "My Rejected Documents"],
-          ] as [QuickFilter, string][]).map(([view, label]) => (
-            <button key={view} type="button" aria-pressed={quickFilter === view} onClick={() => selectView(view)} style={quickFilter === view ? activeFilterButtonStyle : filterButtonStyle}>{label}</button>
-          ))}
-        </div>
-
-        <div style={{ marginBottom: 14 }}>
-          <label style={{ display: "inline-flex", gap: 8, alignItems: "center", fontWeight: 700 }}>
-            <input type="checkbox" checked={showActions} onChange={e => setShowActions(e.target.checked)} />
-            Show Actions
-          </label>
-        </div>
-        {quickFilter === "released" && <p style={smallTextStyle}>Select a document number to open its controlled PDF. Check the effective date before use.</p>}
-        {quickFilter === "historical" && <p style={{ color: "#991b1b", fontWeight: 600 }}>Historical revisions are not current documents for use.</p>}
-
-        <div style={filterRowStyle}>
-          <label>Search<input placeholder="Number, title, revision..." value={search} onChange={(e) => setSearch(e.target.value)} style={inputStyle} /></label>
-          <label>Document Type<select value={filterType} onChange={(e) => setFilterType(e.target.value)} style={inputStyle}>
-            <option value="">All types</option>
-            {documentTypes.map(type => <option key={type} value={type}>{type}</option>)}
-          </select></label>
-          <label>Department<select value={filterDepartment} onChange={(e) => setFilterDepartment(e.target.value)} style={inputStyle}>
-            <option value="">All departments</option>
-            {departments.map(department => <option key={department} value={department}>{department}</option>)}
-          </select></label>
-          <label>Status<select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} style={inputStyle}>
-            <option value="all">All statuses</option>
-            {statuses.map(status => <option key={status} value={status}>{getStatusLabel(status)}</option>)}
-          </select></label>
-          <label>Sort by<select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortOption)} style={inputStyle}>
-            <option value="document_number">Document Number</option>
-            <option value="newest">Newest First</option>
-            <option value="title">Title</option>
-            <option value="status">Status</option>
-            <option value="effective_date">Effective Date</option>
-          </select></label>
-        </div>
-
-        <div style={{ ...resultSummaryStyle, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-          <span>Showing <strong>{filteredDocuments.length}</strong> of <strong>{viewDocuments.length}</strong> revisions in this view</span>
-          <button type="button" onClick={clearFilters} style={filterButtonStyle}>Clear filters</button>
-        </div>
-        {fileError && <p role="alert" style={{ color: "#b91c1c" }}>{fileError}</p>}
-
-        <div style={{ overflowX: "auto" }}>
-          <table style={tableStyle}>
-            <thead>
-              <tr>
-                <th style={thStyle}>Document Number</th>
-                <th style={thStyle}>Document Title</th>
-                <th style={thStyle}>Revision</th>
-                <th style={thStyle}>Type</th>
-                <th style={thStyle}>Department</th>
-                <th style={thStyle}>Status</th>
-                <th style={thStyle}>Effective Date</th>
-                {showActions && <th style={thStyle}>Actions</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {filteredDocuments.length === 0 ? (
-                <tr>
-                  <td colSpan={showActions ? 8 : 7} style={tdStyle}>No documents match the current filter.</td>
-                </tr>
-              ) : (
-                filteredDocuments.map((doc) => {
-                  const target = repositoryFile(doc);
-                  const master = repositoryMasterFile(doc, canCreateDocument);
-                  const group = repositoryGroup(doc.status);
-                  return (<tr key={doc.id}>
-                    <td style={tdStyle}>
-                      {group === "in_workflow" ? (
-                        <a href={`/documents/${doc.id}`} style={{ ...smallLinkStyle, textDecoration: "underline" }}>{doc.document_number}</a>
-                      ) : target ? (
-                        <button type="button" title={target.label} aria-label={`${target.label}: ${doc.document_number} revision ${doc.revision}`} disabled={opening !== null} onClick={() => void openFile(doc)} style={{ ...smallLinkStyle, background: "transparent", border: "none", padding: 0, font: "inherit", fontWeight: 700, textDecoration: "underline", cursor: "pointer", textAlign: "left" }}>{opening === `${doc.id}:primary` ? "Opening..." : doc.document_number}</button>
-                      ) : <><strong>{doc.document_number}</strong><div style={smallTextStyle}>{missingRepositoryFileLabel(doc.status)}</div></>}
-                    </td>
-                    <td style={tdStyle}>{doc.title}</td>
-                    <td style={tdStyle}>{doc.revision}</td>
-                    <td style={tdStyle}>{doc.document_type || "—"}</td>
-                    <td style={tdStyle}>{doc.department || "—"}</td>
-                    <td style={tdStyle}>
-                      <StatusBadge status={doc.status} />
-                      {group === "historical" && <div style={smallTextStyle}>Not current</div>}
-                    </td>
-                    <td style={tdStyle}>{formatDate(doc.effective_date)}{group === "released" && doc.effective_date && doc.effective_date.slice(0, 10) > new Date().toLocaleDateString("en-CA") && <div style={{ ...smallTextStyle, color: "#92400e" }}>Not yet effective</div>}</td>
-                    {showActions && <td style={tdStyle}>
-                      <div style={actionButtonGroupStyle}>
-                        {target ? (
-                          <button type="button" disabled={opening !== null} onClick={() => void openFile(doc)} style={group === "released" ? primaryButtonStyle : { ...smallLinkButtonStyle, border: "none", cursor: "pointer" }}>
-                            {opening === `${doc.id}:primary` ? "Opening..." : target.label}
-                          </button>
-                        ) : <span style={disabledActionStyle}>{missingRepositoryFileLabel(doc.status)}</span>}
-                        {master && <button type="button" disabled={opening !== null} onClick={() => void openFile(doc, true)} style={{ ...smallLinkButtonStyle, border: "none", cursor: "pointer" }}>{opening === `${doc.id}:master` ? "Opening..." : master.label}</button>}
-                        {group !== "historical" && <a href={`/documents/${doc.id}`} style={smallLinkStyle}>{group === "released" ? "Document Record" : "Workflow"}</a>}
-                        {canReviseRepositoryDocument(doc.status, canCreateDocument) && <button onClick={() => reviseDocument(doc)} style={secondaryButtonStyle}>Revise</button>}
-                      </div>
-                    </td>}
-                  </tr>);
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
       {myOpenReviewAssignments.length > 0 ? (
         <section style={cardStyle}>
           <div style={sectionHeaderStyle}>
@@ -720,7 +619,7 @@ export default function DocumentControlLandingPage() {
               <h2 style={{ margin: 0 }}>Awaiting My Review</h2>
               <p style={subtleText}>Documents assigned to you for collaboration, formal review, or approval.</p>
             </div>
-            <button onClick={() => selectView("awaiting_my_review", true)} style={secondaryButtonStyle}>
+            <button onClick={() => setQuickFilter("awaiting_my_review")} style={secondaryButtonStyle}>
               Show in Register
             </button>
           </div>
@@ -767,7 +666,7 @@ export default function DocumentControlLandingPage() {
               <h2 style={{ margin: 0 }}>My Rejected Documents</h2>
               <p style={subtleText}>Documents returned to you for update and resubmission.</p>
             </div>
-            <button onClick={() => selectView("my_rejected_documents", true)} style={secondaryButtonStyle}>
+            <button onClick={() => setQuickFilter("my_rejected_documents")} style={secondaryButtonStyle}>
               Show in Register
             </button>
           </div>
@@ -803,6 +702,157 @@ export default function DocumentControlLandingPage() {
           </div>
         </section>
       ) : null}
+
+      <section style={cardStyle}>
+        <div style={sectionHeaderStyle}>
+          <div>
+            <h2 style={{ margin: 0 }}>Document Register</h2>
+            <p style={subtleText}>Search, sort, filter, open files, launch workflows, and revise documents.</p>
+          </div>
+          {canCreateDocument && <button onClick={() => { window.location.href = "/documents/changes?intent=new"; }} style={primaryButtonStyle}>
+            Create New Document
+          </button>}
+        </div>
+
+        <div style={summaryBarStyle}>
+          <SummaryPill label="Total" value={registerSummary.total} color="#2563eb" />
+          <SummaryPill label="Released" value={registerSummary.released} color="#15803d" />
+          <SummaryPill label="In Workflow" value={registerSummary.inWorkflow} color="#d97706" />
+          <SummaryPill label="Rejected" value={registerSummary.rejected} color="#dc2626" />
+          <SummaryPill label="Obsolete" value={registerSummary.obsolete} color="#991b1b" />
+        </div>
+
+        <div style={quickFilterRowStyle}>
+          <button onClick={() => setQuickFilter("all")} style={quickFilter === "all" ? activeFilterButtonStyle : filterButtonStyle}>All</button>
+          <button onClick={() => setQuickFilter("my_documents")} style={quickFilter === "my_documents" ? activeFilterButtonStyle : filterButtonStyle}>My Documents</button>
+          <button onClick={() => setQuickFilter("awaiting_my_review")} style={quickFilter === "awaiting_my_review" ? activeFilterButtonStyle : filterButtonStyle}>Awaiting My Review</button>
+          <button onClick={() => setQuickFilter("in_workflow")} style={quickFilter === "in_workflow" ? activeFilterButtonStyle : filterButtonStyle}>In Workflow</button>
+          <button onClick={() => setQuickFilter("released")} style={quickFilter === "released" ? activeFilterButtonStyle : filterButtonStyle}>Released Only</button>
+          <button onClick={() => setQuickFilter("rejected")} style={quickFilter === "rejected" ? activeFilterButtonStyle : filterButtonStyle}>Rejected</button>
+          <button onClick={() => setQuickFilter("my_rejected_documents")} style={quickFilter === "my_rejected_documents" ? activeFilterButtonStyle : filterButtonStyle}>My Rejected Documents</button>
+        </div>
+
+        <div style={historyToggleStyle}>
+          <label style={{ fontWeight: 700 }}>
+            <input
+              type="checkbox"
+              checked={showHistoricalRevisions}
+              onChange={(e) => setShowHistoricalRevisions(e.target.checked)}
+            />{" "}
+            Show Historical Revisions
+          </label>
+
+          <label style={{ fontWeight: 700 }}>
+            <input
+              type="checkbox"
+              checked={showActions}
+              onChange={(e) => setShowActions(e.target.checked)}
+            />{" "}
+            Show Actions
+          </label>
+
+          <span style={smallTextStyle}>
+            Superseded and obsolete documents are hidden by default unless this option is selected.
+          </span>
+        </div>
+
+        <div style={filterRowStyle}>
+          <input
+            placeholder="Search document number, title, type, department..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={inputStyle}
+          />
+          <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} style={inputStyle}>
+            <option value="all">All Statuses</option>
+            {STATUSES.map((status) => <option key={status} value={status}>{getStatusLabel(status)}</option>)}
+          </select>
+          <select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortOption)} style={inputStyle}>
+            <option value="newest">Sort: Newest First</option>
+            <option value="document_number">Sort: Document Number</option>
+            <option value="title">Sort: Title</option>
+            <option value="status">Sort: Status</option>
+            <option value="effective_date">Sort: Effective Date</option>
+          </select>
+        </div>
+
+        {fileError && <p role="alert" style={{ color: "#b91c1c" }}>{fileError}</p>}
+        <div style={resultSummaryStyle}>
+          Showing <strong>{filteredDocuments.length}</strong> of <strong>{documents.length}</strong> documents
+          {quickFilter !== "all" ? <> • Quick filter: <strong>{quickFilter.split("_").join(" ")}</strong></> : null}
+          {filterStatus !== "all" ? <> • Status: <strong>{getStatusLabel(filterStatus)}</strong></> : null}
+        </div>
+
+        <div style={{ overflowX: "auto" }}>
+          <table style={tableStyle}>
+            <thead>
+              <tr>
+                <th style={thStyle}>Document Number</th>
+                <th style={thStyle}>Document Title</th>
+                <th style={thStyle}>Revision</th>
+                <th style={thStyle}>Workflow Status</th>
+                <th style={thStyle}>Effective Date</th>
+                {showActions ? <th style={thStyle}>Actions</th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {filteredDocuments.length === 0 ? (
+                <tr>
+                  <td colSpan={showActions ? 6 : 5} style={tdStyle}>No documents match the current filter.</td>
+                </tr>
+              ) : (
+                filteredDocuments.map((doc) => {
+                  const target = repositoryFile(doc);
+                  const master = repositoryMasterFile(doc, canCreateDocument);
+                  const group = repositoryGroup(doc.status);
+                  return (
+                  <tr key={doc.id}>
+                    <td style={tdStyle}>
+                      {group === "in_workflow" ? (
+                        <a href={`/documents/${doc.id}`} style={{ ...smallLinkStyle, textDecoration: "underline" }}>{doc.document_number}</a>
+                      ) : target ? (
+                        <button type="button" title={target.label} aria-label={`${target.label}: ${doc.document_number} revision ${doc.revision}`} disabled={opening !== null} onClick={() => void openFile(doc)} style={{ ...smallLinkStyle, background: "transparent", border: "none", padding: 0, font: "inherit", fontWeight: 700, textDecoration: "underline", cursor: "pointer", textAlign: "left" }}>{opening === `${doc.id}:primary` ? "Opening..." : doc.document_number}</button>
+                      ) : <strong title={missingRepositoryFileLabel(doc.status)}>{doc.document_number}</strong>}
+                    </td>
+                    <td style={tdStyle}>{doc.title}</td>
+                    <td style={tdStyle}>{doc.revision}</td>
+                    <td style={tdStyle}>
+                      <StatusBadge status={doc.status} />
+                    </td>
+                    <td style={tdStyle}>{doc.effective_date || "N/A"}</td>
+                    {showActions ? (
+                      <td style={tdStyle}>
+                        <div style={actionButtonGroupStyle}>
+                          {target ? (
+                            <button type="button" disabled={opening !== null} onClick={() => void openFile(doc)} style={{ ...smallLinkButtonStyle, border: "none", cursor: "pointer" }}>
+                              {opening === `${doc.id}:primary` ? "Opening..." : group === "released" ? "Open Controlled Copy" : target.label}
+                            </button>
+                          ) : (
+                            <span style={disabledActionStyle}>{missingRepositoryFileLabel(doc.status)}</span>
+                          )}
+
+                          {master && (
+                            <button type="button" disabled={opening !== null} onClick={() => void openFile(doc, true)} style={{ ...smallLinkButtonStyle, border: "none", cursor: "pointer" }}>
+                              {opening === `${doc.id}:master` ? "Opening..." : master.label}
+                            </button>
+                          )}
+
+                          {group !== "historical" ? (
+                            <a href={`/documents/${doc.id}`} style={primaryLinkStyle}>Workflow</a>
+                          ) : null}
+
+                          {canReviseRepositoryDocument(doc.status, canCreateDocument) && <button onClick={() => reviseDocument(doc)} style={secondaryButtonStyle}>Revise</button>}
+                        </div>
+                      </td>
+                    ) : null}
+                  </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       {canCreateDocument && <section style={cardStyle}>
         <div style={sectionHeaderStyle}>
@@ -909,8 +959,7 @@ function getStatusLabel(status: string) {
     formal_review: "Formal Review",
     approved: "Approved",
     release: "Released",
-    effective: "Effective",
-    withdrawn: "Withdrawn",
+    effective: "Released",
     rejected: "Rejected",
     obsolete: "Obsolete",
     superseded: "Superseded",
@@ -931,7 +980,7 @@ function StatusBadge({ status }: { status: string }) {
       ? "#7c3aed"
       : status === "rejected"
       ? "#dc2626"
-      : repositoryGroup(status) === "historical"
+      : status === "obsolete" || status === "superseded"
       ? "#991b1b"
       : "#6b7280";
 
@@ -975,7 +1024,7 @@ const kpiGridStyle: React.CSSProperties = { display: "grid", gridTemplateColumns
 const kpiCardStyle: React.CSSProperties = { background: "white", border: "1px solid #d1d5db", borderRadius: "14px", padding: "16px" };
 const kpiTitleStyle: React.CSSProperties = { color: "#6b7280", marginBottom: "8px" };
 const labelStyle: React.CSSProperties = { fontWeight: 700 };
-const inputStyle: React.CSSProperties = { boxSizing: "border-box", width: "100%", padding: "9px", borderRadius: "8px", border: "1px solid #d1d5db" };
+const inputStyle: React.CSSProperties = { width: "100%", padding: "9px", borderRadius: "8px", border: "1px solid #d1d5db" };
 const textareaStyle: React.CSSProperties = { width: "100%", padding: "9px", borderRadius: "8px", border: "1px solid #d1d5db", marginTop: "6px" };
 const primaryButtonStyle: React.CSSProperties = { background: "#2563eb", color: "white", border: "none", padding: "10px 14px", borderRadius: "8px", fontWeight: 700, cursor: "pointer", textDecoration: "none", display: "inline-block" };
 const disabledButtonStyle: React.CSSProperties = { background: "#9ca3af", color: "white", border: "none", padding: "10px 14px", borderRadius: "8px", fontWeight: 700, cursor: "not-allowed" };
@@ -987,7 +1036,7 @@ const buttonRowStyle: React.CSSProperties = { display: "flex", gap: "12px", flex
 const quickFilterRowStyle: React.CSSProperties = { display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "14px" };
 const filterButtonStyle: React.CSSProperties = { background: "#f3f4f6", color: "#111827", border: "1px solid #d1d5db", padding: "8px 10px", borderRadius: "999px", fontWeight: 700, cursor: "pointer" };
 const activeFilterButtonStyle: React.CSSProperties = { ...filterButtonStyle, background: "#2563eb", color: "white", border: "1px solid #2563eb" };
-const filterRowStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "12px", marginBottom: "14px" };
+const filterRowStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: "2fr 1fr 1fr", gap: "12px", marginBottom: "14px" };
 const resultSummaryStyle: React.CSSProperties = { color: "#4b5563", fontSize: "13px", marginBottom: "12px" };
 const summaryBarStyle: React.CSSProperties = { display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "14px" };
 const summaryPillStyle: React.CSSProperties = { display: "flex", gap: "8px", alignItems: "center", border: "1px solid #d1d5db", borderRadius: "999px", padding: "7px 10px", background: "#f9fafb" };
