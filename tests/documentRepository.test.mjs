@@ -41,3 +41,29 @@ test("master and revision shortcuts require DCI creation; controlled copies rema
   assert.equal(repositoryMasterFile({ ...doc, status: "obsolete" }, true)?.filePath, "master.docx");
   assert.equal(repositoryMasterFile({ ...doc, status: "obsolete" }, false), null);
 });
+
+test("register is restricted to the explicit coordination and viewing capabilities", async () => {
+  const {canViewDocumentRegister}=await import("../lib/documentRepository.ts");
+  assert.equal(canViewDocumentRegister(null),false);
+  assert.equal(canViewDocumentRegister({permissions:["document.view","document.create","document.own"]}),false);
+  assert.equal(canViewDocumentRegister({permissions:["document.coordinate"]}),false);
+  assert.equal(canViewDocumentRegister({permissions:["document.view","document.coordinate"]}),true);
+});
+test("default search includes released and superseded but not closed-out or in-progress revisions", async () => {
+  const {searchLifecycleStatuses,hasDocumentSearchCriteria}=await import("../lib/documentRepository.ts");
+  assert.deepEqual(searchLifecycleStatuses("released_superseded"),["release","effective","superseded"]);
+  assert.deepEqual(searchLifecycleStatuses("release"),["release","effective"]);
+  assert.equal(hasDocumentSearchCriteria({query:" ",owner:"",revision:"",docType:"",department:""}),false);
+  assert.equal(hasDocumentSearchCriteria({query:"SOP-0001",owner:"",revision:"",docType:"",department:""}),true);
+  assert.equal(hasDocumentSearchCriteria({query:"",owner:"",revision:"",docType:"SOP",department:""}),true);
+});
+test("search groups revisions by document number and lists released before superseded",async()=>{
+  const {sortDocumentSearchResults}=await import("../lib/documentRepository.ts");
+  const docs=[
+    {document_number:"SOP-0010",revision:"A",status:"release",effective_date:"2026-01-01"},
+    {document_number:"SOP-0001",revision:"A",status:"superseded",effective_date:"2025-01-01"},
+    {document_number:"SOP-0001",revision:"C",status:"release",effective_date:"2026-02-01"},
+    {document_number:"SOP-0001",revision:"B",status:"superseded",effective_date:"2025-08-01"}
+  ];
+  assert.deepEqual(sortDocumentSearchResults(docs).map(d=>[d.document_number,d.revision]),[["SOP-0001","C"],["SOP-0001","B"],["SOP-0001","A"],["SOP-0010","A"]]);
+});
