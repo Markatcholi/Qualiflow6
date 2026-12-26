@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
+import { deniedEquipmentAccess, fetchEquipmentAccess, hasEquipmentPermission, resolveEquipmentTenant } from "../../lib/equipmentAccess";
 
 type EquipmentRow = {
   id: string;
@@ -39,6 +40,9 @@ export default function EquipmentRegistryPage() {
   const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [access, setAccess] = useState(deniedEquipmentAccess);
+  const canRegister = hasEquipmentPermission(access, "equipment.create");
+  const canImport = hasEquipmentPermission(access, "equipment.coordinate");
 
   const [searchText, setSearchText] = useState("");
   const [useStatusFilter, setUseStatusFilter] = useState("all");
@@ -50,20 +54,27 @@ export default function EquipmentRegistryPage() {
     setLoading(true);
     setLoadError("");
 
+    setAccess(deniedEquipmentAccess);
+    setEquipment([]);
+    setSchedules([]);
     try {
+      const tenantId = await resolveEquipmentTenant();
+      const resolvedAccess = await fetchEquipmentAccess(tenantId);
+      if (!hasEquipmentPermission(resolvedAccess, "equipment.view")) throw new Error("Equipment viewing permission is required.");
+      setAccess(resolvedAccess);
       const [equipmentResult, scheduleResult] = await Promise.all([
         supabase
           .from("equipment")
           .select(
             "id,equipment_number,equipment_name,equipment_type,manufacturer,model_number,serial_number,department,site_location,owner_email,lifecycle_phase,equipment_status,use_status,calibration_required,preventive_maintenance_required,qualification_required,created_at"
           )
-          .order("equipment_number", { ascending: true }),
+          .eq("tenant_id", tenantId).order("equipment_number", { ascending: true }),
 
         supabase
           .from("equipment_current_schedule_status")
           .select(
             "equipment_id,activity_type,schedule_mode,nominal_due_date,scheduled_service_date,hard_due_date,schedule_status"
-          ),
+          ).eq("tenant_id", tenantId),
       ]);
 
       if (equipmentResult.error) throw new Error(equipmentResult.error.message);
@@ -199,12 +210,12 @@ export default function EquipmentRegistryPage() {
 
         <div style={headerActionsStyle}>
           <Link href="/workspace" style={secondaryButtonStyle}>My Workspace</Link>
-          <Link href="/equipment/import" style={secondaryButtonStyle}>
+          {canImport && <Link href="/equipment/import" style={secondaryButtonStyle}>
             Import Equipment Excel
-          </Link>
-          <Link href="/equipment/new" style={primaryButtonStyle}>
+          </Link>}
+          {canRegister && <Link href="/equipment/new" style={primaryButtonStyle}>
             Register Equipment
-          </Link>
+          </Link>}
         </div>
       </header>
 
@@ -322,7 +333,7 @@ export default function EquipmentRegistryPage() {
                 ? "Register the first equipment record to begin the controlled equipment lifecycle."
                 : "Adjust the search or filters to display additional records."}
             </p>
-            {equipment.length === 0 ? (
+            {equipment.length === 0 && canRegister ? (
               <Link href="/equipment/new" style={primaryButtonStyle}>
                 Register Equipment
               </Link>
