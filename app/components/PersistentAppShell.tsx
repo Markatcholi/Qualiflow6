@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchTrainingAccess } from "../../lib/trainingAccess";
+import { fetchDocumentAccess } from "../../lib/documentAccess";
+import { canViewDocumentRegister } from "../../lib/documentRepository";
 
 type Entry = { name: string; href: string; code?: string; children?: Entry[] };
 const quality: Entry[] = [
@@ -64,6 +66,7 @@ export default function PersistentAppShell({ children }: { children: React.React
   const [canAssignTraining,setCanAssignTraining]=useState(false);
   const [canViewTraining,setCanViewTraining]=useState(false);
   const [docManager, setDocManager] = useState(false);
+  const [canOpenDocumentRegister, setCanOpenDocumentRegister] = useState(false);
   const [companyAdmin, setCompanyAdmin] = useState(false);
   const [legacyInternalAdmin, setLegacyInternalAdmin] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -87,16 +90,18 @@ export default function PersistentAppShell({ children }: { children: React.React
       if (!m) { if (!cancelled) { setVisible(false); setLoaded(true); } return; }
       const t = Array.isArray(m.tenants) ? m.tenants[0] : m.tenants;
       const tenant = String(m.tenant_id);
-      const [access,training,roles,admin,legacy,trainingAccess] = await Promise.all([
+      const [access,training,roles,admin,legacy,trainingAccess,documentAccess] = await Promise.all([
         supabase.from("tenant_module_access").select("module_code,is_enabled").eq("tenant_id",tenant),
         supabase.rpc("qualisphere_training_is_coordinator",{p_tenant:tenant}),
         supabase.from("tenant_user_role_assignments").select("customer_roles(role_name,is_active)").eq("tenant_id",tenant).ilike("user_email",email).eq("is_active",true),
         supabase.rpc("qualisphere_is_company_admin",{p_tenant_id:tenant}),
         supabase.from("user_roles").select("role").eq("user_email",email).maybeSingle(),
-        fetchTrainingAccess(tenant)
+        fetchTrainingAccess(tenant),
+        fetchDocumentAccess(tenant)
       ]);
       if (cancelled) return;
       setInternal(t?.is_internal === true);
+      setCanOpenDocumentRegister(canViewDocumentRegister(documentAccess));
       setEnabled(new Set((access.data || []).filter((x:any)=>x.is_enabled).map((x:any)=>String(x.module_code).toLowerCase())));
       setCanConfigureTraining(trainingAccess.enforced ? trainingAccess.permissions.includes('training.view') && trainingAccess.permissions.includes('training.configure') : training.data===true);
       setCanAssignTraining(trainingAccess.enforced ? trainingAccess.permissions.includes("training.view") && trainingAccess.permissions.includes("training.assign") : training.data===true);
@@ -141,13 +146,14 @@ export default function PersistentAppShell({ children }: { children: React.React
     if (parent==="Training" && ["Training Administration","Generate Due Training"].includes(e.name)) return canAssignTraining;
     if (parent==="Training" && ["Certification Register","Compliance Report","Training Intelligence","Signature History"].includes(e.name)) return canViewTraining;
     if (parent==="Training" && e.name==="Employee Profiles") return canConfigureTraining;
+    if (parent==="Controlled Documents" && e.name==="Document Repository") return canOpenDocumentRegister;
     if (parent==="Controlled Documents" && e.name==="Documents Dashboard") return docManager;
     return true;
   };
   const renderEntries = (entries:Entry[]) => entries.filter(allowed).map(e=><div key={e.name}>
     {e.children ? <div style={{display:"flex",alignItems:"center"}}>
       <button type="button" aria-label={`Toggle ${e.name}`} aria-expanded={!!expanded[e.name]} onClick={()=>setExpanded(x=>({...x,[e.name]:!x[e.name]}))} style={{border:0,background:"none",cursor:"pointer",padding:"7px 4px"}}>{expanded[e.name]?"▾":"▸"}</button>
-      <a href={e.href} style={{...linkStyle,fontWeight:600,flex:1}}>{e.name}</a>
+      <a href={e.name==="Controlled Documents" && !canOpenDocumentRegister ? "/documents/search" : e.href} style={{...linkStyle,fontWeight:600,flex:1}}>{e.name}</a>
     </div> : <a href={e.href} style={{...linkStyle,background:pathname===e.href?"#dbeafe":undefined}}>{e.name}</a>}
     {e.children && expanded[e.name] ? <div style={{paddingLeft:19}}>{e.children.filter(x=>childAllowed(e.name,x)).map(x=><a key={x.href} href={x.href} style={{...linkStyle,fontSize:13,background:pathname===x.href?"#dbeafe":undefined}}>{x.name}</a>)}</div> : null}
   </div>);
