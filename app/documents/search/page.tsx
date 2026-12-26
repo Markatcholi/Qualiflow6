@@ -26,6 +26,7 @@ export default function SearchDocuments(){
  const [opening,setOpening]=useState<string|null>(null);
  const canCreateDci=documentPermission(access,"document.create")&&documentPermission(access,"document.own");
  const canViewRegister=canViewDocumentRegister(access);
+ const showActions=canCreateDci||canViewRegister;
  const hasCriteria=hasDocumentSearchCriteria({query,revision,department});
 
  useEffect(()=>{let active=true;(async()=>{try{
@@ -112,6 +113,7 @@ export default function SearchDocuments(){
  const fieldStyle={padding:10,border:"1px solid #cbd5e1",borderRadius:7,width:"100%",boxSizing:"border-box" as const};
  const numberStyle={background:"transparent",border:0,padding:0,color:"#2563eb",textDecoration:"underline",cursor:"pointer",font:"inherit",textAlign:"left" as const};
  const primaryStyle={background:"#2563eb",color:"white",border:0,borderRadius:7,padding:"9px 12px",fontWeight:700,cursor:"pointer",textDecoration:"none",display:"inline-block"};
+ const rowActionStyle={...primaryStyle,fontFamily:"Arial, sans-serif",fontSize:13,fontWeight:400,lineHeight:"normal"};
  if(!loading&&!documentPermission(access,"document.view"))return <main style={{padding:24}}>{error||"Document view permission is required."}</main>;
  return <main style={{maxWidth:1150,margin:"30px auto",padding:24,fontFamily:"Arial,sans-serif"}}>
  <a href="/workspace">← My Workspace</a>
@@ -130,7 +132,7 @@ export default function SearchDocuments(){
  {loading?<p>Loading search filters...</p>:!hasCriteria?<p>Enter a search criterion to find documents.</p>:searching?<p>Searching documents...</p>:docs.length===0?<p>No matching documents found.</p>:<div style={{overflowX:"auto",marginTop:22}}>
   <p>{docs.length} matching document(s)</p>
   <table style={{width:"100%",borderCollapse:"collapse"}}>
-   <thead><tr>{["Document","Title","Status","Effective Date","Action"].map(h=><th key={h} align="left">{h}</th>)}</tr></thead>
+   <thead><tr>{["Document","Title","Status","Effective Date",...(showActions?["Action"]:[])].map(h=><th key={h} align="left">{h}</th>)}</tr></thead>
    <tbody>{docs.map(d=>{
     const group=repositoryGroup(d.status),target=repositoryFile(d),master=repositoryMasterFile(d,canCreateDci);
     const hasReleaseConflict=group==="released"&&releaseConflicts.has(documentNumberKey(d.document_number));
@@ -141,13 +143,13 @@ export default function SearchDocuments(){
       <td>{d.title}</td>
       <td>{historical?<strong style={{color:"#991b1b"}}>{d.status.charAt(0).toUpperCase()+d.status.slice(1)} (not for current use)</strong>:d.status==="release"?"Released":d.status.replaceAll("_"," ")}{hasReleaseConflict&&<div style={{color:"#92400e",fontSize:12}}>Multiple released revisions — confirm current</div>}</td>
       <td>{d.effective_date||"—"}{group==="released"&&d.effective_date&&d.effective_date.slice(0,10)>new Date().toLocaleDateString("en-CA")?<div style={{color:"#92400e",fontSize:12}}>Not yet effective</div>:null}</td>
-      <td><div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
+      {showActions&&<td><div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
        {!target&&<span>{missingRepositoryFileLabel(d.status)}</span>}
        {!target&&canViewRegister&&<a href={`/documents?search=${encodeURIComponent(d.document_number)}`}>View in Repository</a>}
-       {master&&<button type="button" disabled={opening!==null} onClick={()=>void open(d,true)}>{opening===`${d.id}:master`?"Opening...":master.label}</button>}
-       {revise&&<a href={`/documents/changes?source_document_id=${encodeURIComponent(d.id)}`} style={primaryStyle}>Revise</a>}
+       {master&&<button type="button" disabled={opening!==null} onClick={()=>void open(d,true)} style={rowActionStyle}>{opening===`${d.id}:master`?"Opening...":master.label}</button>}
+       {revise&&<a href={`/documents/changes?source_document_id=${encodeURIComponent(d.id)}`} style={rowActionStyle}>Revise</a>}
        {target&&!master&&!revise&&<span>—</span>}
-      </div></td>
+      </div></td>}
     </tr>;
    })}</tbody>
   </table>
