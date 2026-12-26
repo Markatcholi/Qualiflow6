@@ -310,9 +310,11 @@ export async function prepareDciIdentificationPdf(input: {
 export async function generateControlledCopy({
   documentId,
   generatedBy,
+  stageForRelease,
 }: {
   documentId: string;
   generatedBy: string;
+  stageForRelease?: { effectiveDate: string };
 }) {
   if (!documentId) {
     throw new Error("Document ID is required to generate a controlled copy.");
@@ -339,6 +341,11 @@ export async function generateControlledCopy({
 
   if (tenantError) throw new Error(tenantError.message);
   doc.company_name = tenantData?.company_name || "QualiSphere";
+
+  if (stageForRelease) {
+    if (doc.status !== "approved" || !stageForRelease.effectiveDate) throw new Error("Only an approved document with an effective date can be staged for release.");
+    doc.effective_date = stageForRelease.effectiveDate;
+  }
 
   if (doc.status !== "approved" && doc.status !== "release") {
     throw new Error("Controlled copy can only be generated during release.");
@@ -372,7 +379,7 @@ export async function generateControlledCopy({
     documentNumber: doc.document_number,
     revision: doc.revision,
     area: "controlled-copies",
-    fileName,
+    fileName: stageForRelease ? `${crypto.randomUUID()}_${fileName}` : fileName,
   });
 
   // Convert pdf-lib Uint8Array output into a BlobPart that satisfies TypeScript/Vercel builds.
@@ -388,10 +395,17 @@ export async function generateControlledCopy({
     .from("controlled-documents")
     .upload(filePath, pdfBlob, {
       contentType: "application/pdf",
-      upsert: true,
+      upsert: !stageForRelease,
     });
 
   if (uploadError) throw new Error(uploadError.message);
+
+  // Staging uploads only. The release transaction publishes the file reference and status together.
+  if (stageForRelease) return {
+    fileName, filePath, fileUrl: null,
+    sourcePath: doc.release_pdf_file_path ?? null,
+    sourceUrl: doc.release_pdf_file_url ?? null,
+  };
 
   const controlledCopyUrl = await createControlledDocumentSignedUrl(filePath);
 
