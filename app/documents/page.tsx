@@ -9,7 +9,7 @@ import {
   createControlledDocumentSignedUrl,
   resolveControlledDocumentFileUrl,
 } from "../../lib/controlledDocumentStorage";
-import { repositoryGroup, repositoryFile, missingRepositoryFileLabel } from "../../lib/documentRepository";
+import { repositoryGroup, repositoryFile, missingRepositoryFileLabel, repositoryMasterFile, canReviseRepositoryDocument } from "../../lib/documentRepository";
 
 type ControlledDocument = {
   id: string;
@@ -295,8 +295,8 @@ export default function DocumentControlLandingPage() {
     }
   };
 
-  const openFile = async (doc: ControlledDocument) => {
-    const target = repositoryFile(doc);
+  const openFile = async (doc: ControlledDocument, master = false) => {
+    const target = master ? repositoryMasterFile(doc, canCreateDocument) : repositoryFile(doc);
     if (!target) return;
     setFileError("");
     const tab = window.open("about:blank", "_blank");
@@ -305,10 +305,10 @@ export default function DocumentControlLandingPage() {
       return;
     }
     tab.opener = null;
-    setOpening(doc.id);
+    setOpening(`${doc.id}:${master ? "master" : "primary"}`);
     try {
       const url = await resolveControlledDocumentFileUrl(target);
-      if (!url) throw new Error(missingRepositoryFileLabel(doc.status));
+      if (!url) throw new Error(master ? "Master copy unavailable." : missingRepositoryFileLabel(doc.status));
       tab.location.replace(url);
     } catch (error) {
       tab.close();
@@ -542,7 +542,7 @@ export default function DocumentControlLandingPage() {
   };
 
   const reviseDocument = async (doc: ControlledDocument) => {
-    if (!canCreateDocument) return alert("Document initiation and ownership permissions are required.");
+    if (!canReviseRepositoryDocument(doc.status, canCreateDocument)) return alert("Current released documents require DCI initiation and ownership permissions to revise.");
     window.location.href = `/documents/changes?source_document_id=${encodeURIComponent(doc.id)}`;
   };
 
@@ -667,6 +667,7 @@ export default function DocumentControlLandingPage() {
               ) : (
                 filteredDocuments.map((doc) => {
                   const target = repositoryFile(doc);
+                  const master = repositoryMasterFile(doc, canCreateDocument);
                   const group = repositoryGroup(doc.status);
                   return (<tr key={doc.id}>
                     <td style={tdStyle}>
@@ -685,11 +686,12 @@ export default function DocumentControlLandingPage() {
                       <div style={actionButtonGroupStyle}>
                         {target ? (
                           <button type="button" disabled={opening !== null} onClick={() => void openFile(doc)} style={group === "released" ? primaryButtonStyle : { ...smallLinkButtonStyle, border: "none", cursor: "pointer" }}>
-                            {opening === doc.id ? "Opening..." : target.label}
+                            {opening === `${doc.id}:primary` ? "Opening..." : target.label}
                           </button>
                         ) : <span style={disabledActionStyle}>{missingRepositoryFileLabel(doc.status)}</span>}
+                        {master && <button type="button" disabled={opening !== null} onClick={() => void openFile(doc, true)} style={{ ...smallLinkButtonStyle, border: "none", cursor: "pointer" }}>{opening === `${doc.id}:master` ? "Opening..." : master.label}</button>}
                         {group !== "historical" && <a href={`/documents/${doc.id}`} style={smallLinkStyle}>{group === "released" ? "Document Record" : "Workflow"}</a>}
-                        {canCreateDocument && <button onClick={() => reviseDocument(doc)} style={secondaryButtonStyle}>Revise</button>}
+                        {canReviseRepositoryDocument(doc.status, canCreateDocument) && <button onClick={() => reviseDocument(doc)} style={secondaryButtonStyle}>Revise</button>}
                       </div>
                     </td>
                   </tr>);
