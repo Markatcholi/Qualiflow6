@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
+import { equipmentOwnerEligible, fetchEquipmentAccess, hasEquipmentPermission } from "../../../lib/equipmentAccess";
 
 type NumberingStrategy = "customer_assigned" | "qualisphere_generated" | "allow_both";
 type NumberSource = "customer_assigned" | "qualisphere_generated";
@@ -154,6 +155,8 @@ export default function RegisterEquipmentPage() {
         throw new Error("Select an active Company Account in My Workspace before registering equipment.");
       }
       const resolvedTenantId = memberships[0].tenant_id;
+      const access = await fetchEquipmentAccess(resolvedTenantId);
+      if (!hasEquipmentPermission(access, "equipment.create")) throw new Error("Equipment registration permission is required.");
 
       setTenantId(resolvedTenantId);
       setCurrentUserEmail(email);
@@ -197,6 +200,11 @@ export default function RegisterEquipmentPage() {
 
     setSubmitting(true);
     try {
+      const access = await fetchEquipmentAccess(tenantId);
+      if (!hasEquipmentPermission(access, "equipment.create")) throw new Error("Equipment registration permission is required.");
+      if (access.enforced && !(await equipmentOwnerEligible(tenantId, ownerEmail))) {
+        throw new Error("Equipment owner must be an active employee with Equipment ownership permission in this company.");
+      }
       const {data,error} = await supabase.from("equipment").insert({
         tenant_id:tenantId,
         equipment_number:numberSource === "customer_assigned" ? equipmentNumber.trim() : "",
