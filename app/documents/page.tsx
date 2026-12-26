@@ -9,7 +9,7 @@ import {
   createControlledDocumentSignedUrl,
   resolveControlledDocumentFileUrl,
 } from "../../lib/controlledDocumentStorage";
-import { repositoryGroup, repositoryFile, missingRepositoryFileLabel, repositoryMasterFile, canReviseRepositoryDocument, canViewDocumentRegister } from "../../lib/documentRepository";
+import { repositoryGroup, repositoryFile, missingRepositoryFileLabel, repositoryMasterFile, canReviseRepositoryDocument, canViewDocumentRegister, conflictingReleasedDocumentNumbers, documentNumberKey } from "../../lib/documentRepository";
 
 type ControlledDocument = {
   id: string;
@@ -99,6 +99,8 @@ export default function DocumentControlLandingPage() {
   const [userEmail, setUserEmail] = useState("");
   const [documentAccess, setDocumentAccess] = useState<DocumentAccess | null>(null);
   const canCreateDocument = documentPermission(documentAccess, "document.create") && documentPermission(documentAccess, "document.own");
+  const canCoordinateDocuments = canViewDocumentRegister(documentAccess);
+  const releaseConflicts = useMemo(() => conflictingReleasedDocumentNumbers(documents), [documents]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [filterStatus, setFilterStatus] = useState("all");
@@ -304,7 +306,7 @@ export default function DocumentControlLandingPage() {
   }, [documents, assignedReviewers, userEmail]);
 
   const openFile = async (doc: ControlledDocument, master = false) => {
-    const target = master ? repositoryMasterFile(doc, canCreateDocument) : repositoryFile(doc);
+    const target = master ? repositoryMasterFile(doc, canCoordinateDocuments) : repositoryFile(doc);
     if (!target) return;
     setFileError("");
     const tab = window.open("about:blank", "_blank");
@@ -585,7 +587,7 @@ export default function DocumentControlLandingPage() {
   };
 
   const reviseDocument = async (doc: ControlledDocument) => {
-    if (!canReviseRepositoryDocument(doc.status, canCreateDocument)) return alert("Current released documents require DCI initiation and ownership permissions to revise.");
+    if (!canReviseRepositoryDocument(doc.status, canCreateDocument, releaseConflicts.has(documentNumberKey(doc.document_number)))) return alert("Only a confirmed current released revision can be revised by an authorized DCI creator.");
     window.location.href = `/documents/changes?source_document_id=${encodeURIComponent(doc.id)}`;
   };
 
@@ -796,9 +798,10 @@ export default function DocumentControlLandingPage() {
               ) : (
                 filteredDocuments.map((doc) => {
                   const target = repositoryFile(doc);
-                  const master = repositoryMasterFile(doc, canCreateDocument);
+                  const master = repositoryMasterFile(doc, canCoordinateDocuments);
                   const group = repositoryGroup(doc.status);
-                  const canRevise = canReviseRepositoryDocument(doc.status, canCreateDocument);
+                  const hasReleaseConflict = group === "released" && releaseConflicts.has(documentNumberKey(doc.document_number));
+                  const canRevise = canReviseRepositoryDocument(doc.status, canCreateDocument, hasReleaseConflict);
                   return (
                   <tr key={doc.id}>
                     <td style={tdStyle}>
@@ -812,6 +815,7 @@ export default function DocumentControlLandingPage() {
                     <td style={tdStyle}>{doc.revision}</td>
                     <td style={tdStyle}>
                       <StatusBadge status={doc.status} />
+                      {hasReleaseConflict && <div style={{ ...smallTextStyle, color: "#92400e" }}>Multiple released revisions — confirm current</div>}
                     </td>
                     <td style={tdStyle}>{doc.effective_date || "N/A"}</td>
                     {showActions ? (
@@ -822,8 +826,8 @@ export default function DocumentControlLandingPage() {
                               {opening === `${doc.id}:master` ? "Opening..." : master.label}
                             </button>
                           )}
+                          <a href={`/documents/${doc.id}`} style={primaryLinkStyle}>Workflow</a>
                           {canRevise && <button onClick={() => reviseDocument(doc)} style={secondaryButtonStyle}>Revise</button>}
-                          {!master && !canRevise && <span style={smallTextStyle}>—</span>}
                         </div>
                       </td>
                     ) : null}
