@@ -2,10 +2,12 @@
 export function permissionEditorModule(category: string, roleCode = ""): string | null {
   if (roleCode.startsWith("ncmr_")) return "ncmr";
   if (roleCode.startsWith("capa_")) return "capa";
+  if (roleCode.startsWith("equipment_")) return "equipment";
   if (roleCode.startsWith("training_")) return "training";
   if (roleCode.startsWith("document_control_")) return "controlled_documents";
   if (["receiving_inspector", "supply_chain_specialist", "supplier_coordinator"].includes(roleCode)) return "suppliers";
   const normalized = category.trim().toLowerCase().replace(/[\s_-]+/g, " ");
+  if (["equipment", "equipment management"].includes(normalized)) return "equipment";
   if (["training", "training management"].includes(normalized)) return "training";
   if (["document control", "controlled documents", "controlled document", "document management"].includes(normalized)) return "controlled_documents";
   if (["capa", "corrective and preventive action", "corrective preventive action", "corrective action preventive action"].includes(normalized)) return "capa";
