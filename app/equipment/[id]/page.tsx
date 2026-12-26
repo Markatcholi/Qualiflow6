@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
+import { deniedEquipmentAccess, equipmentOwnerEligible, fetchEquipmentAccess, hasEquipmentPermission } from "../../../lib/equipmentAccess";
 import { defaultRecipients, groupRecipients, ReminderRecipients, reminderRules } from "./ReminderRecipients";
 
 type EquipmentRecord = {
@@ -302,6 +303,7 @@ export default function EquipmentMasterPage() {
   const [auditRows, setAuditRows] = useState<AuditRow[]>([]);
   const [currentUserEmail,setCurrentUserEmail]=useState("");
   const [isEquipmentOwner, setIsEquipmentOwner] = useState(false);
+  const [functionalAccess, setFunctionalAccess] = useState(deniedEquipmentAccess);
   const [governanceRole,setGovernanceRole]=useState<"viewer"|"coordinator"|"quality_approver"|"admin">("viewer");
   const [enterpriseApprovalAuthority,setEnterpriseApprovalAuthority]=useState<"none"|"quality_approver"|"equipment_approver"|"admin">("none");
   const [equipmentReleaseApprovers,setEquipmentReleaseApprovers]=useState<EquipmentReleaseApprover[]>([]);
@@ -646,6 +648,9 @@ export default function EquipmentMasterPage() {
       if (!equipmentRes.data) throw new Error("Equipment record not found or unavailable to your company.");
 
       const eq = equipmentRes.data as EquipmentRecord;
+      const access = await fetchEquipmentAccess(eq.tenant_id);
+      if (!hasEquipmentPermission(access, "equipment.view")) throw new Error("Equipment viewing permission is required.");
+      setFunctionalAccess(access);
       setRecord(eq);
 
       const [
@@ -796,6 +801,17 @@ export default function EquipmentMasterPage() {
 
     setSaving(true);
     setSaveMessage("");
+    const ownerChanged = form.owner_email.trim().toLowerCase() !== String(record.owner_email || "").trim().toLowerCase();
+    if (functionalAccess.enforced && ownerChanged) {
+      try {
+        if (!(await equipmentOwnerEligible(record.tenant_id, form.owner_email))) throw new Error("Equipment owner must be an active employee with Equipment ownership permission in this company.");
+      } catch (error: any) {
+        setForm(previous => ({ ...previous, owner_email: record.owner_email || "" }));
+        setSaveMessage(error?.message || "Unable to verify Equipment owner.");
+        setSaving(false);
+        return;
+      }
+    }
 
     const updatePayload = {
       equipment_name: form.equipment_name.trim(),
@@ -829,7 +845,7 @@ export default function EquipmentMasterPage() {
     };
 
     let update = supabase.from("equipment").update(updatePayload).eq("id", equipmentId);
-    if (!canMaintain) {
+    if (!canCoordinateMaster) {
       const { data: pending, error: releaseError } = await supabase
         .from("equipment_release_requests").select("id")
         .eq("equipment_id", equipmentId).eq("status", "pending").limit(1);
@@ -844,6 +860,7 @@ export default function EquipmentMasterPage() {
     const error = updateError || (!saved ? { message: "The record is no longer editable. Refresh and try again." } : null);
 
     if (error) {
+      if (functionalAccess.enforced && ownerChanged) setForm(previous => ({ ...previous, owner_email: record.owner_email || "" }));
       setSaveMessage(error.message);
       setSaving(false);
       return;
@@ -2220,7 +2237,8 @@ export default function EquipmentMasterPage() {
   const canApproveRelease=enterpriseApprovalAuthority==="equipment_approver"||enterpriseApprovalAuthority==="quality_approver"||enterpriseApprovalAuthority==="admin";
   const recordIsReleased=record?.record_status==="released";
   const pendingRelease=releasePackageLocked;
-  const canEditMaster = canMaintain || (isEquipmentOwner && record?.record_status === "draft" && !pendingRelease);
+  const canCoordinateMaster = functionalAccess.enforced ? hasEquipmentPermission(functionalAccess, "equipment.coordinate") && !pendingRelease : canMaintain;
+  const canEditMaster = canCoordinateMaster || (isEquipmentOwner && hasEquipmentPermission(functionalAccess, "equipment.own") && record?.record_status === "draft" && !pendingRelease);
   const equipmentAccess = canMaintain ? "Coordinator" : isEquipmentOwner ? "Equipment Owner" : "Read Only";
 
   const approverNameForEmail=(email:string|null|undefined)=>approverProfiles.find(item=>item.user_email===String(email||"").toLowerCase())?.full_name||"—";
