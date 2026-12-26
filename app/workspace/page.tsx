@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { companyAuthorityLabel } from "../../lib/companyAuthority";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchDocumentAccess, documentPermission } from "../../lib/documentAccess";
+import { deniedEquipmentAccess, fetchEquipmentAccess, hasEquipmentPermission } from "../../lib/equipmentAccess";
 
 type ModuleGroupKey = "myWork" | "quality" | "analytics" | "administration";
 type WorkspaceFilter =
@@ -238,6 +239,15 @@ export default function HomePage() {
       const dciTaskPermission:Record<string,string>={collaboration_task:"document.collaborate",collaboration_resolution:"document.own",dci_owner_finalization:"document.own",dci_formal_approval:"document.approve",dci_administrative_review:"document.coordinate",dci_post_approval_coordination:"document.coordinate",dci_post_approval_action:"document.task.complete"};
       const dciTaskAllowed=(task:any)=>!["document_change_initiation","document","controlled_document","controlled_documents"].includes(String(task.entity_type||"").toLowerCase())||!documentAccess.enforced||documentPermission(documentAccess,task.task_type==="document_post_approval"?"document.task.complete":dciTaskPermission[task.task_type]||"document.view");
       let rawAssignedTasks = (taskResponse.data || []).filter(capaTaskAllowed).filter(dciTaskAllowed);
+      const equipmentAccess = await fetchEquipmentAccess(tenantId).catch(() => deniedEquipmentAccess);
+      if (equipmentAccess.enforced) {
+        const equipmentIds = rawAssignedTasks.filter((task:any) => String(task.entity_type || "").toLowerCase() === "equipment").map((task:any) => task.entity_id).filter(Boolean);
+        const visibleEquipment = equipmentIds.length && hasEquipmentPermission(equipmentAccess, "equipment.approve")
+          ? await supabase.from("equipment").select("id").eq("tenant_id", tenantId).in("id", equipmentIds)
+          : { data: [] };
+        const visibleIds = new Set((visibleEquipment.data || []).map((row:any) => row.id));
+        rawAssignedTasks = rawAssignedTasks.filter((task:any) => String(task.entity_type || "").toLowerCase() !== "equipment" || visibleIds.has(task.entity_id));
+      }
       const internalCoordinatorRole = internalTenant ? await supabase.from("user_security_roles").select("role_code").ilike("user_email",userEmail).eq("role_code","document_control_coordinator").limit(1) : null;
       const explicitDocumentCoordination = await supabase.rpc("qualisphere_can_coordinate_module", {
         p_tenant_id: tenantId, p_module_code: "controlled_documents",
@@ -285,6 +295,7 @@ export default function HomePage() {
         .map((task: any) => ({
           ...task,
           workspace_item_type: "assigned_task" as WorkspaceItemType,
+          equipment_permission_enforced:equipmentAccess.enforced && String(task.entity_type || "").toLowerCase() === "equipment",
           document_permission_enforced:documentAccess.enforced&&["document_change_initiation","document","controlled_document","controlled_documents"].includes(String(task.entity_type||"").toLowerCase()),
           parent_audit_id:
             String(task.entity_type || "").trim().toLowerCase() === "audit_finding"
@@ -1169,7 +1180,7 @@ function requiresUserAction(record: any, itemType: WorkspaceItemType) {
 
 function canReassignItem(item: any) {
   const documentReassignable = ["dci_formal_approval","dci_administrative_review","dci_post_approval_coordination","dci_post_approval_action","document_post_approval"].includes(item.task_type) && String(item.status||"").toLowerCase()==="pending" && Boolean(item.assigned_to_email);
-  return (!item.document_permission_enforced || documentReassignable) && item.task_type !== "equipment_execution" && (item.workspace_item_type === "assigned_task" || item.workspace_item_type === "owned_capa");
+  return (!item.equipment_permission_enforced || item.task_type !== "equipment_record_release") && (!item.document_permission_enforced || documentReassignable) && item.task_type !== "equipment_execution" && (item.workspace_item_type === "assigned_task" || item.workspace_item_type === "owned_capa");
 }
 
 function matchesWorkspaceFilter(item: any, filter: WorkspaceFilter) {

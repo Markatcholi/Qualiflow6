@@ -2180,7 +2180,9 @@ export default function EquipmentMasterPage() {
   const assignedOperation = isEquipmentOwner && hasEquipmentPermission(functionalAccess, "equipment.own");
   const serviceManagementScope = !releasePackageLocked && (functionalCoordinator || (assignedOperation && record?.record_status === "draft"));
   const canCompleteQualification = serviceManagementScope && hasEquipmentPermission(functionalAccess, "equipment.qualify");
-  const canSubmitRelease = record?.record_status !== "released" && !releasePackageLocked && (canMaintain || (isEquipmentOwner && record?.record_status === "draft"));
+  const canSubmitRelease = functionalAccess.enforced
+    ? record?.record_status === "draft" && !releasePackageLocked && hasEquipmentPermission(functionalAccess, "equipment.submit") && (functionalCoordinator || assignedOperation)
+    : record?.record_status !== "released" && !releasePackageLocked && (canMaintain || (isEquipmentOwner && record?.record_status === "draft"));
   const calibrationSchedule = schedules.find(
     (row) => row.activity_type === "calibration" && row.is_active
   );
@@ -2239,18 +2241,25 @@ export default function EquipmentMasterPage() {
 
   const canLinkDocuments = !releasePackageLocked && (governanceRole==="coordinator" || isEquipmentOwner);
   const canLinkOos = !releasePackageLocked && (governanceRole==="coordinator" || isEquipmentOwner);
-  const canApproveRelease=enterpriseApprovalAuthority==="equipment_approver"||enterpriseApprovalAuthority==="quality_approver"||enterpriseApprovalAuthority==="admin";
+  const canApproveRelease=functionalAccess.enforced
+    ? hasEquipmentPermission(functionalAccess, "equipment.approve") && releaseRequest?.status === "pending" &&
+      currentUserEmail.toLowerCase() === String(releaseRequest.approver_email || "").trim().toLowerCase() &&
+      currentUserEmail.toLowerCase() !== String(releaseRequest.submitted_by || "").trim().toLowerCase() && !isEquipmentOwner
+    : enterpriseApprovalAuthority==="equipment_approver"||enterpriseApprovalAuthority==="quality_approver"||enterpriseApprovalAuthority==="admin";
   const recordIsReleased=record?.record_status==="released";
   const pendingRelease=releasePackageLocked;
   const canCoordinateMaster = functionalAccess.enforced ? hasEquipmentPermission(functionalAccess, "equipment.coordinate") && !pendingRelease : canMaintain;
   const canEditMaster = canCoordinateMaster || (isEquipmentOwner && hasEquipmentPermission(functionalAccess, "equipment.own") && record?.record_status === "draft" && !pendingRelease);
-  const equipmentAccess = functionalCoordinator && !releasePackageLocked ? "Coordinator" : assignedOperation ? "Equipment Owner" : "Read Only";
+  const equipmentAccess = functionalCoordinator && !releasePackageLocked ? "Coordinator" : assignedOperation ? "Equipment Owner" : canApproveRelease && functionalAccess.enforced ? "Equipment Approver" : "Read Only";
 
   const approverNameForEmail=(email:string|null|undefined)=>approverProfiles.find(item=>item.user_email===String(email||"").toLowerCase())?.full_name||"—";
   const submitEquipmentForRelease=async()=>{
     if(!record||!canSubmitRelease)return;
     setReleaseMessage("");
     const approver=releaseApproverEmail.trim().toLowerCase();
+    if (functionalAccess.enforced && (approver === currentUserEmail.toLowerCase() || approver === String(record.owner_email || "").trim().toLowerCase())) {
+      setReleaseMessage("The Equipment Owner or submitter cannot approve their own record."); return;
+    }
     const matchingApprover=approverProfiles.find(item=>item.user_email===approver);
     if(!matchingApprover){
       setReleaseMessage("Enter the email address of an active authorized Equipment Approver in this company."); return;
@@ -2297,7 +2306,7 @@ export default function EquipmentMasterPage() {
 
   const decideEquipmentRelease=async(decision:"approved"|"rejected")=>{
     if(!record||!releaseRequest||!canApproveRelease)return;
-    if(currentUserEmail!==releaseRequest.approver_email.toLowerCase()&&enterpriseApprovalAuthority!=="admin"){
+    if(currentUserEmail!==releaseRequest.approver_email.toLowerCase()&&(functionalAccess.enforced||enterpriseApprovalAuthority!=="admin")){
       setReleaseMessage("This release request is assigned to another Equipment Approver."); return;
     }
     if(decision==="rejected"&&!releaseComment.trim()){
