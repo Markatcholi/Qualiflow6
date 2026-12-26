@@ -121,10 +121,10 @@ export default function SearchDocuments(){
   <h1>Search Controlled Documents</h1>
   {canCreateDci&&<a href="/documents/changes?intent=new" style={primaryStyle}>Create New Document</a>}
  </div>
- <p>Search documents by number, title, status, revision and department. Superseded revisions are not for current use.</p>
+ <p>Search documents by number, title, status, revision and department.</p>
  <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:14}}>
   <label>Document Number / Title<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Document number or title" style={fieldStyle}/></label>
-  <label>Status<select value={status} onChange={e=>setStatus(e.target.value)} style={fieldStyle}><option value="released_superseded">Released and Superseded</option><option value="release">Current released</option><option value="historical">Historical (not current)</option><option value="nonrelease">In workflow</option><option value="all">All statuses</option></select></label>
+  <label>Status<select value={status} onChange={e=>setStatus(e.target.value)} style={fieldStyle}><option value="released_superseded">Released and Superseded</option><option value="release">Current released</option><option value="historical">Historical</option><option value="nonrelease">In workflow</option><option value="all">All statuses</option></select></label>
   <label>Revision<input value={revision} onChange={e=>setRevision(e.target.value)} placeholder="Revision" style={fieldStyle}/></label>
   <label>Department<select value={department} onChange={e=>setDepartment(e.target.value)} style={fieldStyle}><option value="">All departments</option>{departments.map(v=><option key={v} value={v}>{v}</option>)}</select></label>
  </div>
@@ -141,7 +141,7 @@ export default function SearchDocuments(){
     return <tr key={d.id} style={{borderTop:"1px solid #e2e8f0"}}>
       <td style={{padding:10}}>{target?<button title={target.label} type="button" disabled={opening!==null} onClick={()=>void open(d)} style={numberStyle}>{opening===`${d.id}:primary`?"Opening...":d.document_number+" Rev "+d.revision}</button>:<span title={missingRepositoryFileLabel(d.status)}>{d.document_number} Rev {d.revision}</span>}</td>
       <td>{d.title}</td>
-      <td>{historical?<strong style={{color:"#991b1b"}}>{d.status.charAt(0).toUpperCase()+d.status.slice(1)} (not for current use)</strong>:d.status==="release"?"Released":d.status.replaceAll("_"," ")}{hasReleaseConflict&&<div style={{color:"#92400e",fontSize:12}}>Multiple released revisions — confirm current</div>}</td>
+      <td>{historical?<strong style={{color:"#991b1b"}}>{d.status.charAt(0).toUpperCase()+d.status.slice(1)}</strong>:d.status==="release"?"Released":d.status.replaceAll("_"," ")}</td>
       <td>{d.effective_date||"—"}{group==="released"&&d.effective_date&&d.effective_date.slice(0,10)>new Date().toLocaleDateString("en-CA")?<div style={{color:"#92400e",fontSize:12}}>Not yet effective</div>:null}</td>
       {showActions&&<td><div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
        {!target&&<span>{missingRepositoryFileLabel(d.status)}</span>}
