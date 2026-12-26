@@ -3,22 +3,21 @@ import {useEffect,useState} from "react";
 import {supabase} from "../../../lib/supabaseClient";
 import {resolveControlledDocumentFileUrl} from "../../../lib/controlledDocumentStorage";
 import {fetchDocumentAccess,documentPermission,type DocumentAccess} from "../../../lib/documentAccess";
-import {repositoryGroup,repositoryFile,missingRepositoryFileLabel,repositoryMasterFile,canReviseRepositoryDocument,canViewDocumentRegister,searchLifecycleStatuses,hasDocumentSearchCriteria,sortDocumentSearchResults} from "../../../lib/documentRepository";
+import {repositoryGroup,repositoryFile,missingRepositoryFileLabel,repositoryMasterFile,canReviseRepositoryDocument,canViewDocumentRegister,searchLifecycleStatuses,hasDocumentSearchCriteria,sortDocumentSearchResults,documentNumberKey} from "../../../lib/documentRepository";
 
-type Doc={id:string;document_number:string;title:string;revision:string;status:string;document_type:string|null;department:string|null;owner_email:string|null;effective_date:string|null;created_at:string|null;controlled_copy_file_path:string|null;controlled_copy_file_url:string|null;file_path:string|null;file_url:string|null};
-const fields="id,document_number,title,revision,status,document_type,department,owner_email,effective_date,created_at,controlled_copy_file_path,controlled_copy_file_url,file_path,file_url";
-const contains=(value:string)=>"%"+value.trim().replace(/[\\%_]/g,character=>"\\"+character)+"%";
+type Doc={id:string;document_number:string;title:string;revision:string;status:string;department:string|null;effective_date:string|null;created_at:string|null;controlled_copy_file_path:string|null;controlled_copy_file_url:string|null;file_path:string|null;file_url:string|null};
+const fields="id,document_number,title,revision,status,department,effective_date,created_at,controlled_copy_file_path,controlled_copy_file_url,file_path,file_url";
+const escapeLike=(value:string)=>value.trim().replace(/[\\%_]/g,character=>"\\"+character);
+const contains=(value:string)=>"%"+escapeLike(value)+"%";
 
 export default function SearchDocuments(){
  const [query,setQuery]=useState("");
  const [status,setStatus]=useState("released_superseded");
- const [owner,setOwner]=useState("");
  const [revision,setRevision]=useState("");
- const [docType,setDocType]=useState("");
  const [department,setDepartment]=useState("");
- const [types,setTypes]=useState<string[]>([]);
  const [departments,setDepartments]=useState<string[]>([]);
  const [docs,setDocs]=useState<Doc[]>([]);
+ const [releaseConflicts,setReleaseConflicts]=useState<Set<string>>(new Set());
  const [access,setAccess]=useState<DocumentAccess|null>(null);
  const [tenantId,setTenantId]=useState("");
  const [loading,setLoading]=useState(true);
@@ -27,7 +26,7 @@ export default function SearchDocuments(){
  const [opening,setOpening]=useState<string|null>(null);
  const canCreateDci=documentPermission(access,"document.create")&&documentPermission(access,"document.own");
  const canViewRegister=canViewDocumentRegister(access);
- const hasCriteria=hasDocumentSearchCriteria({query,owner,revision,docType,department});
+ const hasCriteria=hasDocumentSearchCriteria({query,revision,department});
 
  useEffect(()=>{let active=true;(async()=>{try{
   const auth=await supabase.auth.getUser();
@@ -43,18 +42,17 @@ export default function SearchDocuments(){
   if(initialSearch)setQuery(initialSearch);
   setTenantId(id);
   // Load only filter choices on entry, not the document register or its file references.
-  const options=await supabase.from("controlled_documents").select("document_type,department").eq("tenant_id",id);
+  const options=await supabase.from("controlled_documents").select("department").eq("tenant_id",id);
   if(options.error)throw options.error;
   if(active){
-    setTypes(Array.from(new Set((options.data||[]).map(d=>d.document_type).filter((v):v is string=>Boolean(v)))).sort());
     setDepartments(Array.from(new Set((options.data||[]).map(d=>d.department).filter((v):v is string=>Boolean(v)))).sort());
   }
  }catch(e:any){if(active)setError(e.message||"Unable to search documents.");}finally{if(active)setLoading(false);}})();return()=>{active=false};},[]);
 
  useEffect(()=>{
-  if(!tenantId||!hasCriteria){setDocs([]);setSearching(false);return;}
+  if(!tenantId||!hasCriteria){setDocs([]);setReleaseConflicts(new Set());setSearching(false);return;}
   let active=true;
-  setDocs([]);setSearching(true);setError("");
+  setDocs([]);setReleaseConflicts(new Set());setSearching(true);setError("");
   const timer=window.setTimeout(async()=>{try{
     let numbers:string[]|null=null;
     // Match document families first, so a title change does not hide older revisions.
@@ -74,16 +72,28 @@ export default function SearchDocuments(){
     const statuses=searchLifecycleStatuses(status);
     if(statuses)request=request.in("status",statuses);
     if(status==="nonrelease")request=request.not("status","in","(release,effective,superseded,obsolete,withdrawn)");
-    if(owner.trim())request=request.ilike("owner_email",contains(owner));
     if(revision.trim())request=request.ilike("revision",contains(revision));
-    if(docType)request=request.eq("document_type",docType);
     if(department)request=request.eq("department",department);
     const response=await request.order("document_number").order("effective_date",{ascending:false}).order("created_at",{ascending:false});
     if(response.error)throw response.error;
-    if(active)setDocs(sortDocumentSearchResults((response.data||[]) as Doc[]));
+    const matches=(response.data||[]) as Doc[];
+    // Check released siblings independently of the selected revision or department filter.
+    const families=Array.from(new Set(matches.filter(d=>repositoryGroup(d.status)==="released").map(d=>documentNumberKey(d.document_number))));
+    const conflicts=new Set<string>();
+    for(let index=0;index<families.length;index+=8){
+      const batch=families.slice(index,index+8);
+      const counts=await Promise.all(batch.map(async number=>{
+        const current=await supabase.from("controlled_documents").select("id").eq("tenant_id",tenantId).ilike("document_number",escapeLike(number)).in("status",["release","effective"]).limit(2);
+        if(current.error)throw current.error;
+        return [number,(current.data||[]).length] as const;
+      }));
+      if(!active)return;
+      for(const [number,count] of counts)if(count>1)conflicts.add(number);
+    }
+    if(active){setReleaseConflicts(conflicts);setDocs(sortDocumentSearchResults(matches));}
   }catch(e:any){if(active)setError(e.message||"Unable to search documents.");}finally{if(active)setSearching(false);}},250);
   return()=>{active=false;window.clearTimeout(timer);};
- },[tenantId,hasCriteria,query,status,owner,revision,docType,department]);
+ },[tenantId,hasCriteria,query,status,revision,department]);
 
  const open=async(doc:Doc,master=false)=>{
    const target=master?repositoryMasterFile(doc,canCreateDci):repositoryFile(doc);
@@ -109,28 +119,27 @@ export default function SearchDocuments(){
   <h1>Search Controlled Documents</h1>
   {canCreateDci&&<a href="/documents/changes?intent=new" style={primaryStyle}>Create New Document</a>}
  </div>
- <p>Search documents by number, title, status, owner, revision and type. Superseded revisions are not for current use.</p>
+ <p>Search documents by number, title, status, revision and department. Superseded revisions are not for current use.</p>
  <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:14}}>
   <label>Document Number / Title<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Document number or title" style={fieldStyle}/></label>
   <label>Status<select value={status} onChange={e=>setStatus(e.target.value)} style={fieldStyle}><option value="released_superseded">Released and Superseded</option><option value="release">Current released</option><option value="historical">Historical (not current)</option><option value="nonrelease">In workflow</option><option value="all">All statuses</option></select></label>
-  <label>Document Owner<input value={owner} onChange={e=>setOwner(e.target.value)} placeholder="Owner email" style={fieldStyle}/></label>
   <label>Revision<input value={revision} onChange={e=>setRevision(e.target.value)} placeholder="Revision" style={fieldStyle}/></label>
-  <label>Document Type<select value={docType} onChange={e=>setDocType(e.target.value)} style={fieldStyle}><option value="">All types</option>{types.map(v=><option key={v} value={v}>{v}</option>)}</select></label>
   <label>Department<select value={department} onChange={e=>setDepartment(e.target.value)} style={fieldStyle}><option value="">All departments</option>{departments.map(v=><option key={v} value={v}>{v}</option>)}</select></label>
  </div>
  {error?<p role="alert" style={{color:"#b91c1c"}}>{error}</p>:null}
  {loading?<p>Loading search filters...</p>:!hasCriteria?<p>Enter a search criterion to find documents.</p>:searching?<p>Searching documents...</p>:docs.length===0?<p>No matching documents found.</p>:<div style={{overflowX:"auto",marginTop:22}}>
   <p>{docs.length} matching document(s)</p>
   <table style={{width:"100%",borderCollapse:"collapse"}}>
-   <thead><tr>{["Document","Title","Owner","Status","Type","Effective Date","Action"].map(h=><th key={h} align="left">{h}</th>)}</tr></thead>
+   <thead><tr>{["Document","Title","Status","Effective Date","Action"].map(h=><th key={h} align="left">{h}</th>)}</tr></thead>
    <tbody>{docs.map(d=>{
-    const group=repositoryGroup(d.status),target=repositoryFile(d),master=repositoryMasterFile(d,canCreateDci),revise=canReviseRepositoryDocument(d.status,canCreateDci);
+    const group=repositoryGroup(d.status),target=repositoryFile(d),master=repositoryMasterFile(d,canCreateDci);
+    const hasReleaseConflict=group==="released"&&releaseConflicts.has(documentNumberKey(d.document_number));
+    const revise=canReviseRepositoryDocument(d.status,canCreateDci,hasReleaseConflict);
     const historical=group==="historical";
     return <tr key={d.id} style={{borderTop:"1px solid #e2e8f0"}}>
       <td style={{padding:10}}>{target?<button title={target.label} type="button" disabled={opening!==null} onClick={()=>void open(d)} style={numberStyle}>{opening===`${d.id}:primary`?"Opening...":d.document_number+" Rev "+d.revision}</button>:<span title={missingRepositoryFileLabel(d.status)}>{d.document_number} Rev {d.revision}</span>}</td>
-      <td>{d.title}</td><td>{d.owner_email||"—"}</td>
-      <td>{historical?<strong style={{color:"#991b1b"}}>{d.status.charAt(0).toUpperCase()+d.status.slice(1)} (not for current use)</strong>:d.status==="release"?"Released":d.status.replaceAll("_"," ")}</td>
-      <td>{d.document_type||"—"}</td>
+      <td>{d.title}</td>
+      <td>{historical?<strong style={{color:"#991b1b"}}>{d.status.charAt(0).toUpperCase()+d.status.slice(1)} (not for current use)</strong>:d.status==="release"?"Released":d.status.replaceAll("_"," ")}{hasReleaseConflict&&<div style={{color:"#92400e",fontSize:12}}>Multiple released revisions — confirm current</div>}</td>
       <td>{d.effective_date||"—"}{group==="released"&&d.effective_date&&d.effective_date.slice(0,10)>new Date().toLocaleDateString("en-CA")?<div style={{color:"#92400e",fontSize:12}}>Not yet effective</div>:null}</td>
       <td><div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
        {!target&&<span>{missingRepositoryFileLabel(d.status)}</span>}
