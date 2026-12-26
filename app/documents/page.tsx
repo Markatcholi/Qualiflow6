@@ -96,6 +96,7 @@ export default function DocumentControlLandingPage() {
   const [sortBy, setSortBy] = useState<SortOption>("document_number");
   const [search, setSearch] = useState("");
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [showActions, setShowActions] = useState(false);
   const [filterType, setFilterType] = useState("");
   const [filterDepartment, setFilterDepartment] = useState("");
   const [opening, setOpening] = useState<string | null>(null);
@@ -613,7 +614,13 @@ export default function DocumentControlLandingPage() {
           ))}
         </div>
 
-        {quickFilter === "released" && <p style={smallTextStyle}>Check the effective date before using a released document.</p>}
+        <div style={{ marginBottom: 14 }}>
+          <label style={{ display: "inline-flex", gap: 8, alignItems: "center", fontWeight: 700 }}>
+            <input type="checkbox" checked={showActions} onChange={e => setShowActions(e.target.checked)} />
+            Show Actions
+          </label>
+        </div>
+        {quickFilter === "released" && <p style={smallTextStyle}>Select a document number to open its controlled PDF. Check the effective date before use.</p>}
         {quickFilter === "historical" && <p style={{ color: "#991b1b", fontWeight: 600 }}>Historical revisions are not current documents for use.</p>}
 
         <div style={filterRowStyle}>
@@ -656,13 +663,13 @@ export default function DocumentControlLandingPage() {
                 <th style={thStyle}>Department</th>
                 <th style={thStyle}>Status</th>
                 <th style={thStyle}>Effective Date</th>
-                <th style={thStyle}>Actions</th>
+                {showActions && <th style={thStyle}>Actions</th>}
               </tr>
             </thead>
             <tbody>
               {filteredDocuments.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={tdStyle}>No documents match the current filter.</td>
+                  <td colSpan={showActions ? 8 : 7} style={tdStyle}>No documents match the current filter.</td>
                 </tr>
               ) : (
                 filteredDocuments.map((doc) => {
@@ -671,7 +678,11 @@ export default function DocumentControlLandingPage() {
                   const group = repositoryGroup(doc.status);
                   return (<tr key={doc.id}>
                     <td style={tdStyle}>
-                      <strong>{doc.document_number}</strong>
+                      {group === "in_workflow" ? (
+                        <a href={`/documents/${doc.id}`} style={{ ...smallLinkStyle, textDecoration: "underline" }}>{doc.document_number}</a>
+                      ) : target ? (
+                        <button type="button" title={target.label} aria-label={`${target.label}: ${doc.document_number} revision ${doc.revision}`} disabled={opening !== null} onClick={() => void openFile(doc)} style={{ ...smallLinkStyle, background: "transparent", border: "none", padding: 0, font: "inherit", fontWeight: 700, textDecoration: "underline", cursor: "pointer", textAlign: "left" }}>{opening === `${doc.id}:primary` ? "Opening..." : doc.document_number}</button>
+                      ) : <><strong>{doc.document_number}</strong><div style={smallTextStyle}>{missingRepositoryFileLabel(doc.status)}</div></>}
                     </td>
                     <td style={tdStyle}>{doc.title}</td>
                     <td style={tdStyle}>{doc.revision}</td>
@@ -682,7 +693,7 @@ export default function DocumentControlLandingPage() {
                       {group === "historical" && <div style={smallTextStyle}>Not current</div>}
                     </td>
                     <td style={tdStyle}>{formatDate(doc.effective_date)}{group === "released" && doc.effective_date && doc.effective_date.slice(0, 10) > new Date().toLocaleDateString("en-CA") && <div style={{ ...smallTextStyle, color: "#92400e" }}>Not yet effective</div>}</td>
-                    <td style={tdStyle}>
+                    {showActions && <td style={tdStyle}>
                       <div style={actionButtonGroupStyle}>
                         {target ? (
                           <button type="button" disabled={opening !== null} onClick={() => void openFile(doc)} style={group === "released" ? primaryButtonStyle : { ...smallLinkButtonStyle, border: "none", cursor: "pointer" }}>
@@ -693,7 +704,7 @@ export default function DocumentControlLandingPage() {
                         {group !== "historical" && <a href={`/documents/${doc.id}`} style={smallLinkStyle}>{group === "released" ? "Document Record" : "Workflow"}</a>}
                         {canReviseRepositoryDocument(doc.status, canCreateDocument) && <button onClick={() => reviseDocument(doc)} style={secondaryButtonStyle}>Revise</button>}
                       </div>
-                    </td>
+                    </td>}
                   </tr>);
                 })
               )}
