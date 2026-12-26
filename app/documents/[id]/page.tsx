@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
 import { fetchDocumentAccess, documentPermission, documentAssignmentAllowed, type DocumentAccess } from "../../../lib/documentAccess";
+import { repositoryGroup, canReviseRepositoryDocument } from "../../../lib/documentRepository";
 import ESignatureModal from "../../../components/ESignatureModal";
 import DocumentSignatures from "../../../components/DocumentSignatures";
 import DocumentImpactAssessment from "../../../components/DocumentImpactAssessment";
@@ -402,15 +403,15 @@ export default function DocumentWorkflowPage() {
   };
 
   const getReleasedDocumentUrl = (documentRecord: ControlledDocument) => {
-    if (documentRecord.status === "release" && documentRecord.controlled_copy_file_url) {
-      return documentRecord.controlled_copy_file_url;
+    if (repositoryGroup(documentRecord.status) !== "in_workflow") {
+      return documentRecord.controlled_copy_file_url || null;
     }
 
     return documentRecord.file_url;
   };
 
   const getReleasedDocumentLabel = (documentRecord: ControlledDocument) => {
-    if (documentRecord.status === "release" && documentRecord.controlled_copy_file_url) {
+    if (repositoryGroup(documentRecord.status) !== "in_workflow") {
       return "Open Controlled Copy";
     }
 
@@ -2213,7 +2214,7 @@ export default function DocumentWorkflowPage() {
         <div style={buttonRowStyle}>
           <a href="/documents" style={darkButtonStyle}>Back to Document Register</a>
           <a href="/dashboard" style={darkButtonStyle}>Dashboard</a>
-          {(doc.status === "release" || doc.status === "superseded") && (functionalDocument ? canCreateDocument : (canManageWorkflow || canApprove)) ? (
+          {canReviseRepositoryDocument(doc.status, canCreateDocument) ? (
             <button onClick={() => { window.location.href = `/documents/changes?source_document_id=${encodeURIComponent(doc.id)}`; }} style={secondaryButtonStyle}>
               Revise Document
             </button>
@@ -2475,15 +2476,15 @@ export default function DocumentWorkflowPage() {
             </Field>
 
             <div style={buttonRowStyle}>
-              {doc.file_url ? (
+              {(repositoryGroup(doc.status) === "in_workflow" || canCreateDocument) && (doc.file_url ? (
                 <a href={doc.file_url} target="_blank" rel="noreferrer" style={primaryLinkStyle}>
-                  Open Master / Redline Copy
+                  {repositoryGroup(doc.status) === "in_workflow" ? "Open Working / Redline Copy" : "Open Master Copy"}
                 </a>
               ) : (
                 <span style={warningStyle}>No master / redline copy attached.</span>
-              )}
+              ))}
 
-              {doc.status === "release" && doc.controlled_copy_file_url ? (
+              {repositoryGroup(doc.status) !== "in_workflow" && doc.controlled_copy_file_url ? (
                 <a href={doc.controlled_copy_file_url} target="_blank" rel="noreferrer" style={primaryLinkStyle}>
                   Open Released Controlled Copy
                 </a>
@@ -2560,9 +2561,12 @@ export default function DocumentWorkflowPage() {
                         </div>
 
                         <div style={buttonRowStyle}>
-                          {relatedDoc?.file_url ? (
+                          {relatedDoc && repositoryGroup(relatedDoc.status) !== "in_workflow" && relatedDoc.controlled_copy_file_url ? (
+                            <a href={relatedDoc.controlled_copy_file_url} target="_blank" rel="noreferrer" style={primaryLinkStyle}>Open Controlled Copy</a>
+                          ) : null}
+                          {relatedDoc?.file_url && (repositoryGroup(relatedDoc.status) === "in_workflow" || canCreateDocument) ? (
                             <a href={relatedDoc.file_url} target="_blank" rel="noreferrer" style={primaryLinkStyle}>
-                              Open File
+                              {repositoryGroup(relatedDoc.status) === "in_workflow" ? "Open Working Copy" : "Open Master Copy"}
                             </a>
                           ) : null}
                           {relatedDoc ? (
@@ -2977,9 +2981,9 @@ export default function DocumentWorkflowPage() {
                     </a>
                   ) : null}
 
-                  {revisionItem.file_url ? (
+                  {revisionItem.file_url && (repositoryGroup(revisionItem.status) === "in_workflow" || canCreateDocument) ? (
                     <a href={revisionItem.file_url} target="_blank" rel="noreferrer" style={secondaryButtonStyle}>
-                      Open Master Copy
+                      {repositoryGroup(revisionItem.status) === "in_workflow" ? "Open Working Copy" : "Open Master Copy"}
                     </a>
                   ) : null}
 
@@ -3060,7 +3064,7 @@ export default function DocumentWorkflowPage() {
             </a>
           ) : null}
 
-          {doc.status === "release" && doc.file_url ? (
+          {repositoryGroup(doc.status) !== "in_workflow" && doc.file_url && canCreateDocument ? (
             <a href={doc.file_url} target="_blank" rel="noreferrer" style={secondaryButtonStyle}>
               Open Master / Redline Copy
             </a>
