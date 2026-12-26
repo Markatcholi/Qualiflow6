@@ -108,7 +108,6 @@ export default function DocumentControlLandingPage() {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [showHistoricalRevisions, setShowHistoricalRevisions] = useState(false);
   const [showActions, setShowActions] = useState(false);
-  const showManagementActions = canCreateDocument && showActions;
   const [opening, setOpening] = useState<string | null>(null);
   const [fileError, setFileError] = useState("");
   const [autoGeneratingNumber, setAutoGeneratingNumber] = useState(false);
@@ -743,16 +742,14 @@ export default function DocumentControlLandingPage() {
             Show Historical Revisions
           </label>
 
-          {canCreateDocument && (
-            <label style={{ fontWeight: 700 }}>
-              <input
-                type="checkbox"
-                checked={showActions}
-                onChange={(e) => setShowActions(e.target.checked)}
-              />{" "}
-              Show Actions
-            </label>
-          )}
+          <label style={{ fontWeight: 700 }}>
+            <input
+              type="checkbox"
+              checked={showActions}
+              onChange={(e) => setShowActions(e.target.checked)}
+            />{" "}
+            Show Actions
+          </label>
 
           <span style={smallTextStyle}>
             Superseded and obsolete documents are hidden by default unless this option is selected.
@@ -795,13 +792,13 @@ export default function DocumentControlLandingPage() {
                 <th style={thStyle}>Revision</th>
                 <th style={thStyle}>Workflow Status</th>
                 <th style={thStyle}>Effective Date</th>
-                {showManagementActions ? <th style={thStyle}>Actions</th> : null}
+                {showActions ? <th style={thStyle}>Actions</th> : null}
               </tr>
             </thead>
             <tbody>
               {filteredDocuments.length === 0 ? (
                 <tr>
-                  <td colSpan={showManagementActions ? 6 : 5} style={tdStyle}>No documents match the current filter.</td>
+                  <td colSpan={showActions ? 6 : 5} style={tdStyle}>No documents match the current filter.</td>
                 </tr>
               ) : (
                 filteredDocuments.map((doc) => {
@@ -824,7 +821,7 @@ export default function DocumentControlLandingPage() {
                       <StatusBadge status={doc.status} />
                     </td>
                     <td style={tdStyle}>{doc.effective_date || "N/A"}</td>
-                    {showManagementActions ? (
+                    {showActions ? (
                       <td style={tdStyle}>
                         <div style={actionButtonGroupStyle}>
                           {master && (
