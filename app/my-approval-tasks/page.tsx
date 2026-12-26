@@ -377,6 +377,10 @@ export default function MyApprovalTasksPage() {
   };
 
   const signTask = async (task: any, status: "approved" | "rejected") => {
+    if (task.entity_type === "equipment" && task.task_type === "equipment_record_release") {
+      window.location.href = `/equipment/${task.entity_id}`;
+      return;
+    }
     if (isAuditClosureApprovalTask(task)) {
       const comment=approverCommentByTask[task.id] || "";
       if(status==="rejected" && !comment.trim()) return alert("Rejection comment is required.");
@@ -586,7 +590,9 @@ export default function MyApprovalTasksPage() {
             const changeControlApproval = isChangeControlApprovalTask(task);
             const auditClosureApproval = isAuditClosureApprovalTask(task);
             const auditFindingTask = isAuditFindingTask(task);
+            const equipmentReleaseApproval = task.entity_type === "equipment" && task.task_type === "equipment_record_release";
             const centralizedApproval =
+              equipmentReleaseApproval ||
               capaApproval ||
               ncmrMrbApproval ||
               managementReviewApproval ||
@@ -659,6 +665,8 @@ export default function MyApprovalTasksPage() {
                     <a href={`/capa/${task.entity_id}?implementationTaskId=${encodeURIComponent(task.id)}`} style={primaryLinkStyle}>
                       Open CAPA Task — {getRecordDisplay(task)}
                     </a>
+                  ) : equipmentReleaseApproval ? (
+                    <Link href={`/equipment/${task.entity_id}`} style={primaryLinkStyle}>Open Equipment Record Release</Link>
                   ) : capaApproval ? (
                     <a href={getCapaReviewUrl(task)} style={primaryLinkStyle}>
                       Open CAPA Review Package
