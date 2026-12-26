@@ -2189,8 +2189,8 @@ export default function EquipmentMasterPage() {
   );
   const canConfigureService = serviceManagementScope && hasEquipmentPermission(functionalAccess, "equipment.configure");
   const canRecordOwnerService = !releasePackageLocked && assignedOperation && record?.record_status === "released";
-  const canRecordCalibration = hasEquipmentPermission(functionalAccess, "equipment.calibrate") && (serviceManagementScope || (canRecordOwnerService && !!calibrationSchedule && record?.calibration_required));
-  const canRecordMaintenance = hasEquipmentPermission(functionalAccess, "equipment.maintain") && (serviceManagementScope || (canRecordOwnerService && !!pmSchedule && record?.preventive_maintenance_required));
+  const canRecordCalibration = hasEquipmentPermission(functionalAccess, "equipment.calibrate") && ((serviceManagementScope && (canConfigureService || (!!calibrationSchedule && record?.calibration_required))) || (canRecordOwnerService && !!calibrationSchedule && record?.calibration_required));
+  const canRecordMaintenance = hasEquipmentPermission(functionalAccess, "equipment.maintain") && ((serviceManagementScope && (canConfigureService || (!!pmSchedule && record?.preventive_maintenance_required))) || (canRecordOwnerService && !!pmSchedule && record?.preventive_maintenance_required));
   const canManageCalibrationEvent = canRecordCalibration && canConfigureService;
   const canManageMaintenanceEvent = canRecordMaintenance && canConfigureService;
   const openedExecutionForm = useRef("");
