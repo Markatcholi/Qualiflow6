@@ -31,15 +31,30 @@ export function missingRepositoryFileLabel(status: string) {
   return repositoryGroup(status) === "in_workflow" ? "No working copy" : "Controlled copy unavailable";
 }
 
-/** Master and revision shortcuts share the DCI creation permission gate. */
-export function repositoryMasterFile(doc: RepositoryDocument, canCreateDci: boolean) {
-  if (!canCreateDci || repositoryGroup(doc.status) === "in_workflow") return null;
+/** Master access uses the authorized capability for the entry point. */
+export function repositoryMasterFile(doc: RepositoryDocument, canOpenMasterCopy: boolean) {
+  if (!canOpenMasterCopy || repositoryGroup(doc.status) === "in_workflow") return null;
   if (!doc.file_path && !doc.file_url) return null;
   return { filePath: doc.file_path, legacyUrl: doc.file_url, label: "Open Master Copy" };
 }
 
-export function canReviseRepositoryDocument(status: string, canCreateDci: boolean) {
-  return canCreateDci && repositoryGroup(status) === "released";
+export function canReviseRepositoryDocument(status: string, canCreateDci: boolean, hasReleaseConflict = false) {
+  return canCreateDci && repositoryGroup(status) === "released" && !hasReleaseConflict;
+}
+
+export function documentNumberKey(number: string): string {
+  return number.trim().toLowerCase();
+}
+
+/** Do not infer a current revision from the date when two released records share a number. */
+export function conflictingReleasedDocumentNumbers(documents: {document_number: string; status: string}[]): Set<string> {
+  const counts = new Map<string, number>();
+  for (const doc of documents) {
+    if (repositoryGroup(doc.status) !== "released") continue;
+    const key = documentNumberKey(doc.document_number);
+    if (key) counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  return new Set([...counts].filter(([,count]) => count > 1).map(([key]) => key));
 }
 
 /** The full register requires the assigned coordination capability, not a role name or legacy bypass. */
@@ -54,7 +69,7 @@ export function searchLifecycleStatuses(filter: string): string[] | null {
   return null;
 }
 
-export function hasDocumentSearchCriteria(criteria: { query: string; owner: string; revision: string; docType: string; department: string }): boolean {
+export function hasDocumentSearchCriteria(criteria: { query: string; revision: string; department: string }): boolean {
   return Object.values(criteria).some(value => value.trim().length > 0);
 }
 
