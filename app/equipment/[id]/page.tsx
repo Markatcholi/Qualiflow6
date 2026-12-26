@@ -878,7 +878,7 @@ export default function EquipmentMasterPage() {
   };
 
   const saveCalibrationConfiguration = async () => {
-    if (record?.record_status !== "draft" && governanceRole !== "coordinator") return;
+    if (!canConfigureService) return;
     if (record?.record_status === "pending_release" || releaseRequest?.status === "pending") return;
     if (!record) return;
     setCalibrationConfigMessage("");
@@ -1048,7 +1048,7 @@ export default function EquipmentMasterPage() {
   };
 
   const saveCalibrationEvent=async()=>{
-    if (!canConfigureService && (!canRecordCalibration || !calibrationSchedule || editingCalibrationEventId || calibrationEvent.event_source !== "scheduled")) return;
+    if (!canRecordCalibration || (!canManageCalibrationEvent && (!calibrationSchedule || editingCalibrationEventId || calibrationEvent.event_source !== "scheduled"))) return;
     if (record?.record_status === "pending_release" || releaseRequest?.status === "pending") return;
     if(!record)return;
     setCalibrationEventMessage("");
@@ -1180,7 +1180,7 @@ export default function EquipmentMasterPage() {
 
 
   const savePmConfiguration=async()=>{
-    if (record?.record_status !== "draft" && governanceRole !== "coordinator") return;
+    if (!canConfigureService) return;
     if (record?.record_status === "pending_release" || releaseRequest?.status === "pending") return;
     if(!record)return;
     setPmConfigMessage("");
@@ -1392,7 +1392,7 @@ export default function EquipmentMasterPage() {
   };
 
   const saveMaintenanceEvent=async()=>{
-    if (!canConfigureService && (!canRecordMaintenance || !pmSchedule || editingMaintenanceEventId || maintenanceEvent.maintenance_type !== "preventive")) return;
+    if (!canRecordMaintenance || (!canManageMaintenanceEvent && (!pmSchedule || editingMaintenanceEventId || maintenanceEvent.maintenance_type !== "preventive"))) return;
     if (record?.record_status === "pending_release" || releaseRequest?.status === "pending") return;
     if(!record)return;
     setMaintenanceEventMessage("");
@@ -2176,7 +2176,10 @@ export default function EquipmentMasterPage() {
 
   const releasePackageLocked = record?.record_status === "pending_release" || releaseRequest?.status === "pending";
   const canMaintain=governanceRole==="coordinator" && !releasePackageLocked;
-  const canCompleteQualification = canMaintain || (isEquipmentOwner && record?.record_status === "draft" && !releasePackageLocked);
+  const functionalCoordinator = functionalAccess.enforced ? hasEquipmentPermission(functionalAccess, "equipment.coordinate") : governanceRole === "coordinator";
+  const assignedOperation = isEquipmentOwner && hasEquipmentPermission(functionalAccess, "equipment.own");
+  const serviceManagementScope = !releasePackageLocked && (functionalCoordinator || (assignedOperation && record?.record_status === "draft"));
+  const canCompleteQualification = serviceManagementScope && hasEquipmentPermission(functionalAccess, "equipment.qualify");
   const canSubmitRelease = record?.record_status !== "released" && !releasePackageLocked && (canMaintain || (isEquipmentOwner && record?.record_status === "draft"));
   const calibrationSchedule = schedules.find(
     (row) => row.activity_type === "calibration" && row.is_active
@@ -2184,10 +2187,12 @@ export default function EquipmentMasterPage() {
   const pmSchedule = schedules.find(
     (row) => row.activity_type === "preventive_maintenance" && row.is_active
   );
-  const canConfigureService = !releasePackageLocked && (governanceRole === "coordinator" || (isEquipmentOwner && record?.record_status === "draft"));
-  const canRecordOwnerService = !releasePackageLocked && isEquipmentOwner && record?.record_status === "released";
-  const canRecordCalibration = canConfigureService || (canRecordOwnerService && !!calibrationSchedule && record?.calibration_required);
-  const canRecordMaintenance = canConfigureService || (canRecordOwnerService && !!pmSchedule && record?.preventive_maintenance_required);
+  const canConfigureService = serviceManagementScope && hasEquipmentPermission(functionalAccess, "equipment.configure");
+  const canRecordOwnerService = !releasePackageLocked && assignedOperation && record?.record_status === "released";
+  const canRecordCalibration = hasEquipmentPermission(functionalAccess, "equipment.calibrate") && (serviceManagementScope || (canRecordOwnerService && !!calibrationSchedule && record?.calibration_required));
+  const canRecordMaintenance = hasEquipmentPermission(functionalAccess, "equipment.maintain") && (serviceManagementScope || (canRecordOwnerService && !!pmSchedule && record?.preventive_maintenance_required));
+  const canManageCalibrationEvent = canRecordCalibration && canConfigureService;
+  const canManageMaintenanceEvent = canRecordMaintenance && canConfigureService;
   const openedExecutionForm = useRef("");
   useEffect(() => {
     if (loading || loadError || !record) return;
@@ -2239,7 +2244,7 @@ export default function EquipmentMasterPage() {
   const pendingRelease=releasePackageLocked;
   const canCoordinateMaster = functionalAccess.enforced ? hasEquipmentPermission(functionalAccess, "equipment.coordinate") && !pendingRelease : canMaintain;
   const canEditMaster = canCoordinateMaster || (isEquipmentOwner && hasEquipmentPermission(functionalAccess, "equipment.own") && record?.record_status === "draft" && !pendingRelease);
-  const equipmentAccess = canMaintain ? "Coordinator" : isEquipmentOwner ? "Equipment Owner" : "Read Only";
+  const equipmentAccess = functionalCoordinator && !releasePackageLocked ? "Coordinator" : assignedOperation ? "Equipment Owner" : "Read Only";
 
   const approverNameForEmail=(email:string|null|undefined)=>approverProfiles.find(item=>item.user_email===String(email||"").toLowerCase())?.full_name||"—";
   const submitEquipmentForRelease=async()=>{
@@ -2620,12 +2625,12 @@ export default function EquipmentMasterPage() {
       </section>
 
       {releasePackageLocked ? <p role="status" style={{color:"#475569"}}>Read only while Equipment Record Release approval is pending. Calibration and maintenance changes resume if the record is returned.</p> : null}
-      <fieldset disabled={!canRecordCalibration} style={{border:0,padding:0,margin:0,minWidth:0}}>
+      <fieldset disabled={!canRecordCalibration && !canConfigureService} style={{border:0,padding:0,margin:0,minWidth:0}}>
       <section id="calibration" style={{ ...card, marginBottom: 16 }}>
         <SectionHeader
           title="4. Calibration Program"
           subtitle="Calibration scheduling and permanent calibration-event history."
-          action={canRecordCalibration ? (
+          action={canRecordCalibration || canConfigureService ? (
             <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
               {record.calibration_required ? (
                 <>
@@ -2643,7 +2648,7 @@ export default function EquipmentMasterPage() {
                       ? "Edit Calibration Configuration"
                       : "Configure Calibration"}
                   </button>}
-                  <button
+                  {canRecordCalibration && <button
                     type="button"
                     style={secondaryButton}
                     onClick={()=>{
@@ -2653,7 +2658,7 @@ export default function EquipmentMasterPage() {
                     }}
                   >
                     {showCalibrationEvent ? "Close Calibration Record" : "Add Calibration Record"}
-                  </button>
+                  </button>}
                 </>
               ) : (
                 <button disabled style={disabledButton}>Calibration Not Required</button>
@@ -2761,7 +2766,7 @@ export default function EquipmentMasterPage() {
                   <td style={tdMini}>{formatDate(row.hard_due_date||getMonthEndDate(row.performed_date))}</td>
                   <td style={tdMini}>{a.length===0?"None":<div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{a.map((x:any,i:number)=><button key={`${x?.path||x?.name||i}`} type="button" style={attachmentButton} onClick={()=>openCalibrationAttachment(x)}>{x?.name||`Attachment ${i+1}`}</button>)}</div>}</td>
                   <td style={tdMini}>{formatLabel(row.status)}</td>
-                  <td style={tdMini}>{canConfigureService ? <button type="button" style={secondaryButton} onClick={()=>editCalibrationEvent(row)}>Edit</button> : "Read Only"}</td>
+                  <td style={tdMini}>{canManageCalibrationEvent ? <button type="button" style={secondaryButton} onClick={()=>editCalibrationEvent(row)}>Edit</button> : "Read Only"}</td>
                 </tr>
               })}</tbody>
             </table>
@@ -2770,14 +2775,14 @@ export default function EquipmentMasterPage() {
       </section>
       </fieldset>
 
-      <fieldset disabled={!canRecordMaintenance} style={{border:0,padding:0,margin:0,minWidth:0}}>
+      <fieldset disabled={!canRecordMaintenance && !canConfigureService} style={{border:0,padding:0,margin:0,minWidth:0}}>
       <section id="maintenance" style={{ ...card, marginBottom: 16 }}>
         <SectionHeader
           title="5. Preventive / Unplanned Maintenance"
           subtitle="Preventive Maintenance uses controlled Fixed/Flexible scheduling. Unplanned Maintenance captures the issue, repair, major components replaced, and the optional post-maintenance calibration/requalification assessment."
-          action={canRecordMaintenance ? (
+          action={canRecordMaintenance || canConfigureService ? (
             <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-              <button
+              {canRecordMaintenance && <button
                 type="button"
                 style={secondaryButton}
                 onClick={()=>{
@@ -2786,7 +2791,7 @@ export default function EquipmentMasterPage() {
                 }}
               >
                 {showMaintenanceEvent?"Close Maintenance Record":"Add Maintenance Record"}
-              </button>
+              </button>}
 
               {canConfigureService && record.preventive_maintenance_required ? (
                 <button
@@ -3163,7 +3168,7 @@ export default function EquipmentMasterPage() {
                         </td>
                         <td style={tdMini}>{formatLabel(row.status)}</td>
                         <td style={tdMini}>
-                          {canConfigureService ? <button type="button" style={secondaryButton} onClick={()=>editMaintenanceEvent(row)}>Edit</button> : "Read Only"}
+                          {canManageMaintenanceEvent ? <button type="button" style={secondaryButton} onClick={()=>editMaintenanceEvent(row)}>Edit</button> : "Read Only"}
                         </td>
                       </tr>
                     );
