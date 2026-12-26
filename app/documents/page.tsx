@@ -815,7 +815,6 @@ export default function DocumentControlLandingPage() {
                     <td style={tdStyle}>{doc.revision}</td>
                     <td style={tdStyle}>
                       <StatusBadge status={doc.status} />
-                      {hasReleaseConflict && <div style={{ ...smallTextStyle, color: "#92400e" }}>Multiple released revisions — confirm current</div>}
                     </td>
                     <td style={tdStyle}>{doc.effective_date || "N/A"}</td>
                     {showActions ? (
