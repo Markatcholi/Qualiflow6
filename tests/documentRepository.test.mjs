@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { repositoryGroup, repositoryFile, missingRepositoryFileLabel } from "../lib/documentRepository.ts";
+import { repositoryGroup, repositoryFile, missingRepositoryFileLabel, repositoryMasterFile, canReviseRepositoryDocument } from "../lib/documentRepository.ts";
 
 test("repository separates released, historical and workflow revisions", () => {
   for (const status of ["release", "effective"]) assert.equal(repositoryGroup(status), "released");
@@ -24,4 +24,20 @@ test("workflow opens only the explicitly labeled working copy; controlled legacy
   assert.deepEqual(repositoryFile({ status: "draft", file_url: "working", controlled_copy_file_url: "old controlled" }), { filePath: undefined, legacyUrl: "working", label: "Open Working Copy" });
   assert.equal(repositoryFile({ status: "release", controlled_copy_file_url: "legacy controlled" })?.legacyUrl, "legacy controlled");
   assert.equal(repositoryFile({ status: "draft", controlled_copy_file_url: "controlled" }), null);
+});
+
+test("master and revision shortcuts require DCI creation; controlled copies remain available", () => {
+  const doc = { status: "release", file_path: "master.docx", controlled_copy_file_path: "controlled.pdf" };
+  assert.equal(repositoryMasterFile(doc, false), null);
+  assert.equal(canReviseRepositoryDocument(doc.status, false), false);
+  assert.equal(repositoryFile(doc)?.filePath, "controlled.pdf");
+  assert.equal(repositoryMasterFile(doc, true)?.filePath, "master.docx");
+  assert.equal(canReviseRepositoryDocument(doc.status, true), true);
+  assert.equal(canReviseRepositoryDocument("effective", true), true);
+  for (const status of ["draft", "approved", "rejected", "superseded", "obsolete", "withdrawn"]) {
+    assert.equal(canReviseRepositoryDocument(status, true), false);
+  }
+  assert.equal(repositoryMasterFile({ ...doc, status: "draft" }, true), null);
+  assert.equal(repositoryMasterFile({ ...doc, status: "obsolete" }, true)?.filePath, "master.docx");
+  assert.equal(repositoryMasterFile({ ...doc, status: "obsolete" }, false), null);
 });
