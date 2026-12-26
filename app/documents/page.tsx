@@ -9,7 +9,7 @@ import {
   createControlledDocumentSignedUrl,
   resolveControlledDocumentFileUrl,
 } from "../../lib/controlledDocumentStorage";
-import { repositoryGroup, repositoryFile, missingRepositoryFileLabel, repositoryMasterFile, canReviseRepositoryDocument } from "../../lib/documentRepository";
+import { repositoryGroup, repositoryFile, missingRepositoryFileLabel, repositoryMasterFile, canReviseRepositoryDocument, canViewDocumentRegister } from "../../lib/documentRepository";
 
 type ControlledDocument = {
   id: string;
@@ -108,6 +108,7 @@ export default function DocumentControlLandingPage() {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [showHistoricalRevisions, setShowHistoricalRevisions] = useState(false);
   const [showActions, setShowActions] = useState(false);
+  const [registerOpen, setRegisterOpen] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
   const [fileError, setFileError] = useState("");
   const [autoGeneratingNumber, setAutoGeneratingNumber] = useState(false);
@@ -134,7 +135,13 @@ export default function DocumentControlLandingPage() {
   const fetchData = async () => {
     setLoading(true);
     await fetchUser();
-    setDocumentAccess(await fetchDocumentAccess());
+    const access = await fetchDocumentAccess();
+    setDocumentAccess(access);
+    if (!canViewDocumentRegister(access)) {
+      if (documentPermission(access, "document.view")) window.location.replace(`/documents/search${window.location.search}`);
+      setLoading(false);
+      return;
+    }
 
     const [docRes, reviewerRes] = await Promise.all([
       supabase
@@ -185,7 +192,11 @@ export default function DocumentControlLandingPage() {
 
   useEffect(() => {
     const initialSearch = new URLSearchParams(window.location.search).get("search");
-    if (initialSearch) setSearch(initialSearch);
+    if (initialSearch) {
+      setSearch(initialSearch);
+      setShowHistoricalRevisions(true);
+      setRegisterOpen(true);
+    }
     fetchData();
   }, []);
 
@@ -580,6 +591,7 @@ export default function DocumentControlLandingPage() {
 
   if (loading) return <main style={pageStyle}>Loading Document Control...</main>;
   if (!documentPermission(documentAccess, "document.view")) return <main style={pageStyle}>Document view permission is required.</main>;
+  if (!canViewDocumentRegister(documentAccess)) return <main style={pageStyle}>Opening Search Controlled Documents…</main>;
 
   return (
     <main style={pageStyle}>
@@ -600,7 +612,7 @@ export default function DocumentControlLandingPage() {
               <h2 style={{ margin: 0 }}>Awaiting My Review</h2>
               <p style={subtleText}>Documents assigned to you for collaboration, formal review, or approval.</p>
             </div>
-            <button onClick={() => setQuickFilter("awaiting_my_review")} style={secondaryButtonStyle}>
+            <button onClick={() => { setQuickFilter("awaiting_my_review"); setRegisterOpen(true); }} style={secondaryButtonStyle}>
               Show in Register
             </button>
           </div>
@@ -647,7 +659,7 @@ export default function DocumentControlLandingPage() {
               <h2 style={{ margin: 0 }}>My Rejected Documents</h2>
               <p style={subtleText}>Documents returned to you for update and resubmission.</p>
             </div>
-            <button onClick={() => setQuickFilter("my_rejected_documents")} style={secondaryButtonStyle}>
+            <button onClick={() => { setQuickFilter("my_rejected_documents"); setRegisterOpen(true); }} style={secondaryButtonStyle}>
               Show in Register
             </button>
           </div>
@@ -684,10 +696,10 @@ export default function DocumentControlLandingPage() {
         </section>
       ) : null}
 
-      <section style={cardStyle}>
+      <details open={registerOpen} onToggle={e => setRegisterOpen(e.currentTarget.open)} style={cardStyle}>
+        <summary style={{ cursor: "pointer", fontWeight: 700, marginBottom: registerOpen ? 14 : 0 }}><h2 style={{ display: "inline", margin: 0 }}>Document Register</h2></summary>
         <div style={sectionHeaderStyle}>
           <div>
-            <h2 style={{ margin: 0 }}>Document Register</h2>
             <p style={subtleText}>Search, sort, filter, open files, launch workflows, and revise documents.</p>
           </div>
           {canCreateDocument && <button onClick={() => { window.location.href = "/documents/changes?intent=new"; }} style={primaryButtonStyle}>
@@ -822,7 +834,7 @@ export default function DocumentControlLandingPage() {
             </tbody>
           </table>
         </div>
-      </section>
+      </details>
 
     </main>
   );
