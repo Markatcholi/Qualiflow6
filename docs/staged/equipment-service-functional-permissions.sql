@@ -15,7 +15,7 @@ as $$
            or ('equipment.own'=any(public.qualisphere_equipment_permissions(e.tenant_id))
                and lower(trim(e.owner_email))=lower(trim(auth.jwt()->>'email'))
                and (e.record_status='draft' or (p_released_service and e.record_status='released'
-                 and p_permission in ('equipment.calibrate','equipment.maintain'))))
+                 and ((p_permission='equipment.calibrate' and e.calibration_required) or (p_permission='equipment.maintain' and e.preventive_maintenance_required)))))
          )
      );
 $$;
