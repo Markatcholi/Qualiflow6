@@ -30,3 +30,14 @@ export function repositoryFile(doc: RepositoryDocument) {
 export function missingRepositoryFileLabel(status: string) {
   return repositoryGroup(status) === "in_workflow" ? "No working copy" : "Controlled copy unavailable";
 }
+
+/** Master and revision shortcuts share the DCI creation permission gate. */
+export function repositoryMasterFile(doc: RepositoryDocument, canCreateDci: boolean) {
+  if (!canCreateDci || repositoryGroup(doc.status) === "in_workflow") return null;
+  if (!doc.file_path && !doc.file_url) return null;
+  return { filePath: doc.file_path, legacyUrl: doc.file_url, label: "Open Master Copy" };
+}
+
+export function canReviseRepositoryDocument(status: string, canCreateDci: boolean) {
+  return canCreateDci && repositoryGroup(status) === "released";
+}
