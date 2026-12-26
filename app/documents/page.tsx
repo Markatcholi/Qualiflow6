@@ -593,25 +593,6 @@ export default function DocumentControlLandingPage() {
         </div>
       </header>
 
-      <section style={workflowNavigationStyle}>
-        <div style={snapshotHeaderStyle}>
-
-          <div style={buttonRowStyle}>
-            <a href="/dashboard/workflow" style={primaryLinkStyle}>
-              Open Full Workflow Dashboard
-            </a>
-
-            <a href="/documents/changes" style={primaryLinkStyle}>
-              Document Change Initiations (DCI)
-            </a>
-
-            <a href="/documents/dashboard" style={secondaryButtonStyle}>
-              Document Intelligence Dashboard
-            </a>
-          </div>
-        </div>
-      </section>
-
       {myOpenReviewAssignments.length > 0 ? (
         <section style={cardStyle}>
           <div style={sectionHeaderStyle}>
@@ -1004,9 +985,6 @@ const headerStyle: React.CSSProperties = { display: "flex", justifyContent: "spa
 const eyebrowStyle: React.CSSProperties = { fontSize: "12px", letterSpacing: "0.08em", color: "#6b7280", fontWeight: 800 };
 const subtleText: React.CSSProperties = { color: "#6b7280" };
 const cardStyle: React.CSSProperties = { background: "white", border: "1px solid #d1d5db", borderRadius: "16px", padding: "20px", marginBottom: "20px" };
-const workflowSnapshotStyle: React.CSSProperties = { background: "white", border: "1px solid #d1d5db", borderRadius: "16px", padding: "20px", marginBottom: "20px" };
-const workflowNavigationStyle: React.CSSProperties = workflowSnapshotStyle;
-const snapshotHeaderStyle: React.CSSProperties = { display: "flex", justifyContent: "space-between", gap: "14px", alignItems: "flex-start", flexWrap: "wrap", marginBottom: "16px" };
 const sectionHeaderStyle: React.CSSProperties = { display: "flex", justifyContent: "space-between", gap: "14px", alignItems: "flex-start", flexWrap: "wrap", marginBottom: "16px" };
 const gridStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "14px" };
 const kpiGridStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "14px", marginBottom: "20px" };
