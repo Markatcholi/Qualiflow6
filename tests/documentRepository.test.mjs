@@ -26,7 +26,7 @@ test("workflow opens only the explicitly labeled working copy; controlled legacy
   assert.equal(repositoryFile({ status: "draft", controlled_copy_file_url: "controlled" }), null);
 });
 
-test("master and revision shortcuts require DCI creation; controlled copies remain available", () => {
+test("master access uses an authorized capability and revision requires DCI creation; controlled copies remain available", () => {
   const doc = { status: "release", file_path: "master.docx", controlled_copy_file_path: "controlled.pdf" };
   assert.equal(repositoryMasterFile(doc, false), null);
   assert.equal(canReviseRepositoryDocument(doc.status, false), false);
@@ -53,9 +53,9 @@ test("default search includes released and superseded but not closed-out or in-p
   const {searchLifecycleStatuses,hasDocumentSearchCriteria}=await import("../lib/documentRepository.ts");
   assert.deepEqual(searchLifecycleStatuses("released_superseded"),["release","effective","superseded"]);
   assert.deepEqual(searchLifecycleStatuses("release"),["release","effective"]);
-  assert.equal(hasDocumentSearchCriteria({query:" ",owner:"",revision:"",docType:"",department:""}),false);
-  assert.equal(hasDocumentSearchCriteria({query:"SOP-0001",owner:"",revision:"",docType:"",department:""}),true);
-  assert.equal(hasDocumentSearchCriteria({query:"",owner:"",revision:"",docType:"SOP",department:""}),true);
+  assert.equal(hasDocumentSearchCriteria({query:" ",revision:"",department:""}),false);
+  assert.equal(hasDocumentSearchCriteria({query:"SOP-0001",revision:"",department:""}),true);
+  assert.equal(hasDocumentSearchCriteria({query:"",revision:"",department:"Quality"}),true);
 });
 test("search groups revisions by document number and lists released before superseded",async()=>{
   const {sortDocumentSearchResults}=await import("../lib/documentRepository.ts");
@@ -66,4 +66,19 @@ test("search groups revisions by document number and lists released before super
     {document_number:"SOP-0001",revision:"B",status:"superseded",effective_date:"2025-08-01"}
   ];
   assert.deepEqual(sortDocumentSearchResults(docs).map(d=>[d.document_number,d.revision]),[["SOP-0001","C"],["SOP-0001","B"],["SOP-0001","A"],["SOP-0010","A"]]);
+});
+
+test("case-insensitive duplicate released records cannot be treated as confirmed current revisions", async()=>{
+  const {conflictingReleasedDocumentNumbers,documentNumberKey}=await import("../lib/documentRepository.ts");
+  const conflicts=conflictingReleasedDocumentNumbers([
+    {document_number:"SPEC-0002",status:"release"},
+    {document_number:"Spec-0002",status:"release"},
+    {document_number:"SPEC-0002",status:"draft"},
+    {document_number:"SOP-0001",status:"release"},
+    {document_number:"SOP-0001",status:"superseded"}
+  ]);
+  assert.deepEqual([...conflicts],["spec-0002"]);
+  assert.equal(canReviseRepositoryDocument("release",true,conflicts.has(documentNumberKey("SPEC-0002"))),false);
+  assert.equal(canReviseRepositoryDocument("release",true,conflicts.has(documentNumberKey("SOP-0001"))),true);
+  assert.equal(canReviseRepositoryDocument("superseded",true),false);
 });
