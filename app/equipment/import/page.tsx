@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "../../../lib/supabaseClient";
+import { deniedEquipmentAccess, fetchEquipmentAccess, hasEquipmentPermission, resolveEquipmentTenant } from "../../../lib/equipmentAccess";
 import * as XLSX from "xlsx";
 
 const REQUIRED_HEADERS = ["Equipment Name","Number Source","Current Equipment State"];
@@ -36,6 +37,7 @@ export default function EquipmentBulkImportPage(){
   const [tenantId,setTenantId]=useState("");
   const [email,setEmail]=useState("");
   const [role,setRole]=useState("");
+  const [functionalAccess,setFunctionalAccess]=useState(deniedEquipmentAccess);
   const [file,setFile]=useState<File|null>(null);
   const [rows,setRows]=useState<RowResult[]>([]);
   const [message,setMessage]=useState("");
@@ -50,15 +52,19 @@ export default function EquipmentBulkImportPage(){
     const userEmail=(u?.user?.email||"").toLowerCase();
     setEmail(userEmail);
 
-    // Resolve tenant from an Equipment record owned/created by current user, then formal governance membership.
-    const {data:eq}=await supabase.from("equipment").select("tenant_id,owner_email,created_by").limit(50);
-    const mine=(eq||[]).find((r:any)=>[r.owner_email,r.created_by].filter(Boolean).map((x:any)=>String(x).toLowerCase()).includes(userEmail));
-    const fallbackTenant=mine?.tenant_id || (eq||[])[0]?.tenant_id || "";
-    setTenantId(fallbackTenant);
-    if(fallbackTenant){
-      const {data:m}=await supabase.from("equipment_governance_members").select("role")
-        .eq("tenant_id",fallbackTenant).eq("user_email",userEmail).eq("is_active",true).maybeSingle();
-      setRole(m?.role || "viewer");
+    try {
+      const companyId = await resolveEquipmentTenant();
+      const access = await fetchEquipmentAccess(companyId);
+      setTenantId(companyId);
+      setFunctionalAccess(access);
+      if (!access.enforced) {
+        const {data:m}=await supabase.from("equipment_governance_members").select("role")
+          .eq("tenant_id",companyId).eq("user_email",userEmail).eq("is_active",true).maybeSingle();
+        setRole(m?.role || "viewer");
+      }
+    } catch (error:any) {
+      setMessage(error?.message || "Unable to verify Equipment import permission.");
+      setFunctionalAccess(deniedEquipmentAccess);
     }
   }
 
@@ -155,6 +161,7 @@ export default function EquipmentBulkImportPage(){
   }
 
   async function stageBatch(){
+    if(!canImport) { setMessage("Equipment Coordinator permission is required."); return; }
     if(!file||!tenantId||!email){ setMessage("User/tenant context is not ready."); return; }
     if(rows.some(r=>r.status==="error")){ setMessage("Resolve spreadsheet errors before staging the batch."); return; }
     setBusy(true); setMessage("");
@@ -184,9 +191,15 @@ export default function EquipmentBulkImportPage(){
   }
 
   async function submitApproval(){
-    if(!batch) return;
+    if(!batch || !canImport) return;
     const a=approver.trim().toLowerCase();
     if(!a||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a)){ setMessage("Enter a valid migration approver email."); return; }
+    if (functionalAccess.enforced) {
+      const {data:approvers,error:approverError}=await supabase.rpc("list_equipment_company_approvers",{p_tenant_id:tenantId});
+      if (approverError || a===email || !(approvers||[]).some((row:any)=>String(row.user_email||"").trim().toLowerCase()===a)) {
+        setMessage("Choose an independent, active Equipment Approver in this company."); return;
+      }
+    }
     setBusy(true);
     const {data,error}=await supabase.from("equipment_import_batches").update({
       status:"pending_approval",submitted_by:email,submitted_at:new Date().toISOString(),approver_email:a
@@ -199,7 +212,7 @@ export default function EquipmentBulkImportPage(){
   const ready=rows.filter(r=>r.status==="ready").length;
   const warnings=rows.filter(r=>r.status==="warning").length;
   const errors=rows.filter(r=>r.status==="error").length;
-  const canImport=["coordinator","quality_approver","admin"].includes(role);
+  const canImport=functionalAccess.enforced ? hasEquipmentPermission(functionalAccess,"equipment.coordinate") : ["coordinator","quality_approver","admin"].includes(role);
 
   return <main style={{maxWidth:1450,margin:"0 auto",padding:"28px 24px 60px",fontFamily:"Arial, sans-serif",color:"#0f172a"}}>
     <div style={{display:"flex",justifyContent:"space-between",gap:16,alignItems:"center",marginBottom:22}}>
@@ -211,7 +224,7 @@ export default function EquipmentBulkImportPage(){
       <Link href="/equipment" style={{textDecoration:"none",padding:"10px 14px",border:"1px solid #cbd5e1",borderRadius:8,color:"#0f172a"}}>Equipment Registry</Link>
     </div>
 
-    {!canImport ? <div style={alertStyle}>Your Equipment role is read-only. Bulk import requires Coordinator, Quality Approver, or Admin access.</div> : null}
+    {!canImport ? <div style={alertStyle}>{functionalAccess.enforced ? "Bulk import requires Equipment Coordinator permission." : "Your Equipment role is read-only. Bulk import requires Coordinator, Quality Approver, or Admin access."}</div> : null}
 
     <section style={cardStyle}>
       <h2 style={h2}>1. Upload & Validate Excel</h2>
@@ -251,7 +264,7 @@ export default function EquipmentBulkImportPage(){
         <label style={{display:"block",fontSize:13,fontWeight:700,marginBottom:6}}>Equipment Migration Quality Approver</label>
         <input value={approver} onChange={e=>setApprover(e.target.value)} placeholder="approver@company.com" style={{width:"100%",maxWidth:480,padding:"10px 12px",border:"1px solid #cbd5e1",borderRadius:8}}/>
         <div style={{display:"flex",justifyContent:"flex-end",marginTop:14}}>
-          <button style={primary} disabled={busy} onClick={()=>void submitApproval()}>Submit Migration Batch for Approval</button>
+          <button style={primary} disabled={busy||!canImport} onClick={()=>void submitApproval()}>Submit Migration Batch for Approval</button>
         </div>
       </>}
       {batch.status==="pending_approval" && <div style={alertStyle}>Pending migration approval by {batch.approver_email}. Batch approval accepts the accuracy of the migrated states; it does not release Not Yet Released equipment.</div>}
