@@ -1234,7 +1234,7 @@ export default function EquipmentMasterPage() {
 
       await addAudit(
         pmSchedule?"preventive_maintenance_schedule_updated":"preventive_maintenance_schedule_configured",
-        `${pmSchedule?"Updated":"Configured"} preventive maintenance schedule: every ${frequencyValue} ${pmConfig.frequency_unit}; ${pmConfig.schedule_mode}; ${rules.length} reminder rules.`
+        `${pmSchedule?"Updated":"Configured"} preventive maintenance schedule: every ${frequencyValue} ${pmConfig.frequency_unit}; ${pmConfig.schedule_mode}; ${pmSchedule?.nominal_due_date ? `nominal ${pmSchedule.nominal_due_date}; ` : ""}${pmSchedule?.hard_due_date ? `hard due ${pmSchedule.hard_due_date}; ` : ""}${rules.length} reminder rules.`
       );
 
       setPmConfigMessage("Preventive Maintenance configuration saved.");
