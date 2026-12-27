@@ -615,4 +615,93 @@ begin
  end if;
  return false;
 end $function$;
+-- Number allocation RPCs must respect the same operation permissions.
+CREATE OR REPLACE FUNCTION public.next_equipment_event_number(p_tenant_id uuid, p_event_type text)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_prefix text;
+  v_padding integer;
+  v_next bigint;
+begin
+  if p_event_type not in ('calibration','maintenance','qualification') then
+    raise exception 'Unsupported equipment event type: %', p_event_type;
+  end if;
+
+  if auth.uid() is not null and public.qualisphere_equipment_enforcement_enabled(p_tenant_id)
+    and not (public.qualisphere_equipment_permissions(p_tenant_id) @> array['equipment.view',case p_event_type when 'calibration' then 'equipment.calibrate' when 'maintenance' then 'equipment.maintain' else 'equipment.qualify' end]::text[]) then
+    raise exception 'Equipment service permission is required' using errcode='42501';
+  end if;
+  insert into public.equipment_event_number_counters (
+    tenant_id, event_type, prefix, sequence_padding, next_sequence
+  ) values (
+    p_tenant_id,
+    p_event_type,
+    case p_event_type when 'calibration' then 'CAL' when 'maintenance' then 'PM' when 'qualification' then 'QUAL' end,
+    6,
+    1
+  ) on conflict (tenant_id, event_type) do nothing;
+
+  select prefix, sequence_padding, next_sequence
+    into v_prefix, v_padding, v_next
+  from public.equipment_event_number_counters
+  where tenant_id = p_tenant_id and event_type = p_event_type
+  for update;
+
+  update public.equipment_event_number_counters
+  set next_sequence = next_sequence + 1
+  where tenant_id = p_tenant_id and event_type = p_event_type;
+
+  return v_prefix || lpad(v_next::text, v_padding, '0');
+end;
+$function$;
+CREATE OR REPLACE FUNCTION public.next_qualisphere_equipment_number(p_tenant_id uuid)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_prefix text;
+  v_padding integer;
+  v_next bigint;
+begin
+  if auth.uid() is not null and public.qualisphere_equipment_enforcement_enabled(p_tenant_id)
+    and not (public.qualisphere_equipment_permissions(p_tenant_id) @> array['equipment.view','equipment.create']::text[]) then
+    raise exception 'Equipment registration permission is required' using errcode='42501';
+  end if;
+  insert into public.equipment_numbering_configurations (
+    tenant_id, numbering_strategy, generated_prefix, sequence_padding, next_sequence
+  ) values (p_tenant_id, 'allow_both', 'EQ', 6, 1)
+  on conflict (tenant_id) do nothing;
+
+  select generated_prefix, sequence_padding, next_sequence
+    into v_prefix, v_padding, v_next
+  from public.equipment_numbering_configurations
+  where tenant_id = p_tenant_id and is_active = true
+  for update;
+
+  if not found then
+    raise exception 'No active equipment numbering configuration exists for tenant %', p_tenant_id;
+  end if;
+
+  update public.equipment_numbering_configurations
+  set next_sequence = next_sequence + 1
+  where tenant_id = p_tenant_id;
+
+  return coalesce(v_prefix, 'EQ') || lpad(v_next::text, v_padding, '0');
+end;
+$function$;
+-- Prevent direct notification-queue writes that impersonate Equipment release transactions.
+drop policy if exists equipment_functional_queue_select on public.notification_queue;
+create policy equipment_functional_queue_select on public.notification_queue as restrictive for select to authenticated using (lower(coalesce(entity_type,''))<>'equipment' or public.qualisphere_equipment_approval_task_access(entity_id,false)) ;
+drop policy if exists equipment_functional_queue_insert on public.notification_queue;
+create policy equipment_functional_queue_insert on public.notification_queue as restrictive for insert to authenticated  with check (lower(coalesce(entity_type,''))<>'equipment' or public.qualisphere_equipment_approval_task_access(entity_id,true));
+drop policy if exists equipment_functional_queue_update on public.notification_queue;
+create policy equipment_functional_queue_update on public.notification_queue as restrictive for update to authenticated using (lower(coalesce(entity_type,''))<>'equipment' or public.qualisphere_equipment_approval_task_access(entity_id,true)) with check (lower(coalesce(entity_type,''))<>'equipment' or public.qualisphere_equipment_approval_task_access(entity_id,true));
+drop policy if exists equipment_functional_queue_delete on public.notification_queue;
+create policy equipment_functional_queue_delete on public.notification_queue as restrictive for delete to authenticated using (lower(coalesce(entity_type,''))<>'equipment' or public.qualisphere_equipment_approval_task_access(entity_id,true)) ;
 commit;
