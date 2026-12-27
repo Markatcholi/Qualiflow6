@@ -1234,7 +1234,7 @@ export default function EquipmentMasterPage() {
 
       await addAudit(
         pmSchedule?"preventive_maintenance_schedule_updated":"preventive_maintenance_schedule_configured",
-        `${pmSchedule?"Updated":"Configured"} preventive maintenance schedule: every ${frequencyValue} ${pmConfig.frequency_unit}; ${pmConfig.schedule_mode}; nominal ${pmSchedule?.nominal_due_date || "Not yet established"}; hard due ${pmSchedule?.hard_due_date || "Not yet established"}; ${rules.length} reminder rules.`
+        `${pmSchedule?"Updated":"Configured"} preventive maintenance schedule: every ${frequencyValue} ${pmConfig.frequency_unit}; ${pmConfig.schedule_mode}; ${rules.length} reminder rules.`
       );
 
       setPmConfigMessage("Preventive Maintenance configuration saved.");
@@ -2850,7 +2850,7 @@ export default function EquipmentMasterPage() {
               </EditField>
 
               <div style={{gridColumn:"1 / -1",color:"#64748b"}}>
-                Configure the maintenance interval here. Next maintenance due dates are populated when a maintenance record is added. Existing due dates are preserved when configuration is edited.
+                Configure the maintenance interval here. Existing due dates are preserved when configuration is edited.
               </div>
               <EditField label="Overdue Use Action">
                 <select value={pmConfig.overdue_use_action} onChange={e=>setPmConfig({...pmConfig,overdue_use_action:e.target.value})} style={input}>
