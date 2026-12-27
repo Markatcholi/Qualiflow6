@@ -2239,8 +2239,8 @@ export default function EquipmentMasterPage() {
     );
   }
 
-  const canLinkDocuments = !releasePackageLocked && (governanceRole==="coordinator" || isEquipmentOwner);
-  const canLinkOos = !releasePackageLocked && (governanceRole==="coordinator" || isEquipmentOwner);
+  const canLinkDocuments = !releasePackageLocked && (functionalAccess.enforced ? (functionalCoordinator || assignedOperation) : (governanceRole==="coordinator" || isEquipmentOwner));
+  const canLinkOos = canLinkDocuments;
   const canApproveRelease=functionalAccess.enforced
     ? hasEquipmentPermission(functionalAccess, "equipment.approve") && releaseRequest?.status === "pending" &&
       currentUserEmail.toLowerCase() === String(releaseRequest.approver_email || "").trim().toLowerCase() &&
