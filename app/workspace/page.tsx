@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { companyAuthorityLabel } from "../../lib/companyAuthority";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchDocumentAccess, documentPermission } from "../../lib/documentAccess";
+import { deniedAuditAccess, fetchAuditAccess, hasAuditPermission, filterAuditWorkspaceTasks, auditWorkspaceOwnedAllowed } from "../../lib/auditAccess";
 import { deniedEquipmentAccess, fetchEquipmentAccess, hasEquipmentPermission } from "../../lib/equipmentAccess";
 
 type ModuleGroupKey = "myWork" | "quality" | "analytics" | "administration";
@@ -70,6 +71,7 @@ export default function HomePage() {
   const [role, setRole] = useState("QMS User");
   const [companyName, setCompanyName] = useState("");
   const [activeTenantId, setActiveTenantId] = useState("");
+  const [auditAccess,setAuditAccess]=useState(deniedAuditAccess);
   const [isInternalTenant, setIsInternalTenant] = useState(false);
   const [isCompanyAdministrator, setIsCompanyAdministrator] = useState(false);
   const [isQmsAdministrator, setIsQmsAdministrator] = useState(false);
@@ -103,8 +105,8 @@ export default function HomePage() {
   ].includes(normalizedRole);
 
   const qualityModules = useMemo(
-    () => QUALITY_MODULES.filter((item) => isInternalTenant || moduleIsEnabled(item.module, enabledModules)),
-    [enabledModules, isInternalTenant]
+    () => QUALITY_MODULES.filter((item) => (isInternalTenant || moduleIsEnabled(item.module, enabledModules)) && (item.module!=="audit_management" || hasAuditPermission(auditAccess,"audit.view"))),
+    [enabledModules, isInternalTenant, auditAccess]
   );
 
   const analyticsModules = useMemo(
@@ -238,7 +240,9 @@ export default function HomePage() {
       const documentAccess=await fetchDocumentAccess(tenantId);
       const dciTaskPermission:Record<string,string>={collaboration_task:"document.collaborate",collaboration_resolution:"document.own",dci_owner_finalization:"document.own",dci_formal_approval:"document.approve",dci_administrative_review:"document.coordinate",dci_post_approval_coordination:"document.coordinate",dci_post_approval_action:"document.task.complete"};
       const dciTaskAllowed=(task:any)=>!["document_change_initiation","document","controlled_document","controlled_documents"].includes(String(task.entity_type||"").toLowerCase())||!documentAccess.enforced||documentPermission(documentAccess,task.task_type==="document_post_approval"?"document.task.complete":dciTaskPermission[task.task_type]||"document.view");
-      let rawAssignedTasks = (taskResponse.data || []).filter(capaTaskAllowed).filter(dciTaskAllowed);
+      const currentAuditAccess=await fetchAuditAccess(tenantId).catch(()=>deniedAuditAccess);
+      setAuditAccess(currentAuditAccess);
+      let rawAssignedTasks = await filterAuditWorkspaceTasks(tenantId,currentAuditAccess,(taskResponse.data || []).filter(capaTaskAllowed).filter(dciTaskAllowed),userEmail);
       const equipmentAccess = await fetchEquipmentAccess(tenantId).catch(() => deniedEquipmentAccess);
       if (equipmentAccess.enforced) {
         const equipmentIds = rawAssignedTasks.filter((task:any) => String(task.entity_type || "").toLowerCase() === "equipment").map((task:any) => task.entity_id).filter(Boolean);
@@ -276,31 +280,12 @@ export default function HomePage() {
         });
       }
 
-      const auditFindingIds = rawAssignedTasks
-        .filter((task: any) => String(task.entity_type || "").trim().toLowerCase() === "audit_finding")
-        .map((task: any) => task.entity_id)
-        .filter(Boolean);
-      const auditFindingParentMap: Record<string, string> = {};
-      if (auditFindingIds.length > 0) {
-        const { data: findingParents } = await supabase
-          .from("audit_findings")
-          .select("id,audit_id")
-          .in("id", auditFindingIds);
-        (findingParents || []).forEach((row: any) => {
-          auditFindingParentMap[String(row.id)] = String(row.audit_id);
-        });
-      }
-
       const assignedTaskItems = rawAssignedTasks
         .map((task: any) => ({
           ...task,
           workspace_item_type: "assigned_task" as WorkspaceItemType,
           equipment_permission_enforced:equipmentAccess.enforced && String(task.entity_type || "").toLowerCase() === "equipment",
           document_permission_enforced:documentAccess.enforced&&["document_change_initiation","document","controlled_document","controlled_documents"].includes(String(task.entity_type||"").toLowerCase()),
-          parent_audit_id:
-            String(task.entity_type || "").trim().toLowerCase() === "audit_finding"
-              ? auditFindingParentMap[String(task.entity_id)] || ""
-              : undefined,
           dci_number:
             String(task.entity_type || "").trim().toLowerCase() === "document_change_initiation"
               ? dciNumberMap[String(task.entity_id)] || ""
@@ -320,7 +305,8 @@ export default function HomePage() {
       ]);
       const entitlementFilteredOwnedItems = ownedRecordItems.filter(
         (item: any) => (internalTenant || workItemModuleEnabled(item, entitlementSet)) &&
-          (item.workspace_item_type !== "owned_capa" || (!capaRoleError && (!capaPermissionActive || capaRoleCodes.has("capa_owner"))))
+          (item.workspace_item_type !== "owned_capa" || (!capaRoleError && (!capaPermissionActive || capaRoleCodes.has("capa_owner")))) &&
+          (item.workspace_item_type !== "owned_audit" || auditWorkspaceOwnedAllowed(currentAuditAccess,item,tenantId,userEmail))
       );
       const entitlementFilteredDocumentReviewItems = documentReviewItems.filter(
         (item: any) => (internalTenant || workItemModuleEnabled(item, entitlementSet)) && (!documentAccess.enforced||documentPermission(documentAccess,item.reviewer_type==="collaboration"?"document.collaborate":"document.approve"))
