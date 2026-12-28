@@ -1091,6 +1091,7 @@ export default function AuditDetailPage() {
                 <FormField label={f.finding_severity === "observation" ? "Corrective Action (Optional for Observation)" : "Corrective Action"}>
                   <textarea value={findingResponses[f.id]?.corrective_action || ""} onChange={(e)=>setFindingResponses({...findingResponses,[f.id]:{...(findingResponses[f.id]||{}),corrective_action:e.target.value}})} disabled={isLocked || !canRespondToAuditFinding(access,f.finding_owner,currentUserEmail,f.finding_status)} rows={4} style={standardTextareaStyle}/>
                 </FormField>
+                <div style={{marginBottom:12}}><strong>Response Evidence Attachments:</strong>{attachmentList(f.response_attachments)}</div>
                 {!isLocked && canRespondToAuditFinding(access,f.finding_owner,currentUserEmail,f.finding_status) && <button type="button" onClick={()=>saveFindingResponse(f)} style={primaryButtonStyle}>Submit Response for Verification</button>}
                 {responseMessages[f.id] && <p style={{fontWeight:600}}>{responseMessages[f.id]}</p>}
               </div>
