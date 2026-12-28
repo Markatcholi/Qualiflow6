@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
-import { canManageAudit, deniedAuditAccess, fetchAuditAccess, hasAuditPermission } from "../../../lib/auditAccess";
+import { canManageAudit, canRespondToAuditFinding, deniedAuditAccess, fetchAuditAccess, fetchEligibleAuditFindingOwners, hasAuditPermission, submitAuditFindingResponse } from "../../../lib/auditAccess";
 import {
   StatusBadge,
   EmptyStateCard,
@@ -30,6 +30,7 @@ export default function AuditDetailPage() {
     clause_reference: "", evidence: "", finding_owner: "", response_due_date: ""
   });
   const [findingMessage, setFindingMessage] = useState("");
+  const [eligibleFindingOwners,setEligibleFindingOwners]=useState<string[]>([]);
   const [newFindingEvidenceFiles,setNewFindingEvidenceFiles]=useState<File[]>([]);
   const [creatingFinding,setCreatingFinding]=useState(false);
   const [showFindingForm,setShowFindingForm]=useState(false);
@@ -54,7 +55,8 @@ export default function AuditDetailPage() {
   const canEditAudit = canManageRecord && !audit?.is_locked && audit?.status !== "closed" && audit?.closure_approval_status !== "pending";
 
   const uploadAuditFiles=async(files:FileList|null,kind:"execution"|"finding",findingId?:string)=>{
-    if(!files?.length||!audit||isLocked||(kind==="execution"&&!canEditAudit))return;
+    if(!files?.length||!audit||isLocked||(!canEditAudit && (kind==="execution"||access.enforced)))return;
+    if(access.enforced && kind==="finding" && findings.find((f:any)=>f.id===findingId)?.finding_status!=="open") return;
     setUploadMessage("Uploading evidence...");
     try{
       const row=kind==="execution"?audit:findings.find((x:any)=>x.id===findingId);
@@ -86,6 +88,7 @@ export default function AuditDetailPage() {
   const attachmentList=(items:any)=>Array.isArray(items)&&items.length?items.map((a:any,i:number)=><div key={i}><button type="button" onClick={()=>void openAuditAttachment(a)}>{a.file_name||"Open attachment"}</button></div>):<p>No attachments.</p>;
 
   const fetchData = async () => {
+    setEligibleFindingOwners([]);
     const tenantId = typeof window !== "undefined"
       ? window.localStorage.getItem("qualisphere_active_tenant_id") || ""
       : "";
@@ -95,8 +98,9 @@ export default function AuditDetailPage() {
       return;
     }
 
+    let verifiedAccess;
     try {
-      const verifiedAccess = await fetchAuditAccess(tenantId);
+      verifiedAccess = await fetchAuditAccess(tenantId);
       if (!hasAuditPermission(verifiedAccess, "audit.view")) throw new Error("You do not have permission to view audit records.");
       setAccess(verifiedAccess);
       setAccessMessage("");
@@ -123,6 +127,10 @@ export default function AuditDetailPage() {
     if (findingsRes.error) alert(findingsRes.error.message);
 
     setAudit(auditRes.data);
+    if (verifiedAccess.enforced && hasAuditPermission(verifiedAccess,"audit.own")) {
+      try { setEligibleFindingOwners(await fetchEligibleAuditFindingOwners(tenantId,id)); }
+      catch(e:any) { setFindingMessage(e?.message||"Unable to load eligible Finding Owners."); }
+    }
     if (auditRes.data) {
       setPlanning({
         audit_title: auditRes.data.audit_title || "",
@@ -312,12 +320,13 @@ export default function AuditDetailPage() {
   };
 
   const addAuditFinding = async () => {
-    if (isLocked) return alert("This audit is locked and cannot be edited.");
+    if (isLocked || (access.enforced && !canEditAudit)) return setFindingMessage("Assigned audit management permission is required.");
     if (!newFinding.finding_title.trim()) return setFindingMessage("Finding Title is required.");
     if (!newFinding.finding_description.trim()) return setFindingMessage("Finding Description is required.");
     if (!newFinding.clause_reference.trim()) return setFindingMessage("Requirement / Clause Reference is required.");
     if (!newFinding.evidence.trim()) return setFindingMessage("Objective Evidence is required.");
     if (!newFinding.finding_owner.trim()) return setFindingMessage("Finding Owner is required.");
+    if (access.enforced && !eligibleFindingOwners.includes(newFinding.finding_owner.trim().toLowerCase())) return setFindingMessage("Select an authorized Finding Owner.");
     if (!newFinding.response_due_date) return setFindingMessage("Response Due Date is required.");
 
     setFindingMessage("");
@@ -329,7 +338,7 @@ export default function AuditDetailPage() {
       finding_severity: newFinding.finding_severity,
       clause_reference: newFinding.clause_reference.trim(),
       evidence: newFinding.evidence.trim(),
-      finding_owner: newFinding.finding_owner.trim(),
+      finding_owner: newFinding.finding_owner.trim().toLowerCase(),
       response_due_date: newFinding.response_due_date,
       finding_status: "open",
     }).select().single();
@@ -383,7 +392,7 @@ export default function AuditDetailPage() {
 
   const saveFindingResponse = async (finding: any) => {
     if (isLocked) return alert("This audit is locked and cannot be edited.");
-    if (String(finding.finding_owner || "").trim().toLowerCase() !== currentUserEmail) {
+    if (!canRespondToAuditFinding(access,finding.finding_owner,currentUserEmail,finding.finding_status)) {
       return setResponseMessages({...responseMessages,[finding.id]:"Only the assigned Finding Owner can submit this response from My Workspace."});
     }
     if (finding.finding_status === "closed") return alert("This finding is already closed.");
@@ -398,6 +407,14 @@ export default function AuditDetailPage() {
       return setResponseMessages({...responseMessages, [finding.id]:"Corrective Action is required for Minor and Major Findings."});
     }
 
+    if (access.enforced) {
+      try {
+        await submitAuditFindingResponse(audit.tenant_id,id,finding.id,null,response);
+        setResponseMessages({...responseMessages,[finding.id]:"Response submitted for verification."});
+        await fetchData();
+      } catch(e:any) { setResponseMessages({...responseMessages,[finding.id]:e?.message||"Response submission failed."}); }
+      return;
+    }
     const { error } = await supabase.from("audit_findings").update({
       auditee_response: String(response.auditee_response).trim(),
       correction: String(response.correction).trim(),
@@ -940,7 +957,7 @@ export default function AuditDetailPage() {
 
       <section style={sectionStyle}>
         <h2 style={{ marginTop: 0 }}>3. Findings</h2>
-        {!isLocked && audit?.closure_approval_status !== "pending" && (
+        {!isLocked && (!access.enforced || canEditAudit) && audit?.closure_approval_status !== "pending" && (
           <>
             {findings.length > 0 && !showFindingForm && <button type="button" onClick={()=>setShowFindingForm(true)} style={{...primaryButtonStyle,marginBottom:"14px"}}>Add Another Finding</button>}
             {(findings.length === 0 || showFindingForm) && (
@@ -957,7 +974,7 @@ export default function AuditDetailPage() {
             <FormField label="Objective Evidence"><textarea value={newFinding.evidence} onChange={(e)=>setNewFinding({...newFinding,evidence:e.target.value})} rows={4} style={standardTextareaStyle}/></FormField>
             <div style={{marginTop:12,marginBottom:12}}><strong>Finding Objective Evidence Attachments</strong><p style={{fontSize:13,color:"#4b5563"}}>Attach supporting objective evidence before assigning the finding. These files become part of the Finding Owner's read-only finding package.</p><input type="file" multiple disabled={creatingFinding} onChange={e=>setNewFindingEvidenceFiles(Array.from(e.target.files||[]))}/>{newFindingEvidenceFiles.length>0&&<div style={{marginTop:8}}>{newFindingEvidenceFiles.map((file,i)=><div key={i}>{file.name}</div>)}</div>}</div>
             <div style={twoColumnStyle}>
-              <FormField label="Finding Owner"><input value={newFinding.finding_owner} onChange={(e)=>setNewFinding({...newFinding,finding_owner:e.target.value})} style={inputStyle}/></FormField>
+              <FormField label="Finding Owner">{access.enforced?<select value={newFinding.finding_owner} onChange={e=>setNewFinding({...newFinding,finding_owner:e.target.value})} style={inputStyle}><option value="">Select Finding Owner</option>{eligibleFindingOwners.map(email=><option key={email} value={email}>{email}</option>)}</select>:<input value={newFinding.finding_owner} onChange={(e)=>setNewFinding({...newFinding,finding_owner:e.target.value})} style={inputStyle}/>}</FormField>
               <FormField label="Response Due Date"><input type="date" value={newFinding.response_due_date} onChange={(e)=>setNewFinding({...newFinding,response_due_date:e.target.value})} style={inputStyle}/></FormField>
             </div>
             <button type="button" disabled={creatingFinding} onClick={addAuditFinding} style={primaryButtonStyle}>{creatingFinding ? "Creating Finding..." : "Add Finding"}</button>
@@ -982,7 +999,7 @@ export default function AuditDetailPage() {
                   <p><strong>Description:</strong> {f.finding_description}</p>
                   <p><strong>Classification:</strong> <StatusBadge status={f.finding_severity === "observation" ? "Observation" : f.finding_severity === "minor" ? "Minor Finding" : f.finding_severity === "major" ? "Major Finding" : f.finding_severity || "not set"} /></p>
                   <p><strong>Requirement / Clause:</strong> {f.clause_reference || "N/A"}</p>
-                  <p><strong>Objective Evidence:</strong> {f.evidence || "N/A"}</p><div style={{marginBottom:12}}><strong>Objective Evidence Attachments:</strong>{attachmentList(f.finding_attachments)}{!isLocked&&<input type="file" multiple onChange={e=>void uploadAuditFiles(e.target.files,"finding",f.id)}/>}</div>
+                  <p><strong>Objective Evidence:</strong> {f.evidence || "N/A"}</p><div style={{marginBottom:12}}><strong>Objective Evidence Attachments:</strong>{attachmentList(f.finding_attachments)}{!isLocked&&(!access.enforced||(canEditAudit&&f.finding_status==="open"))&&<input type="file" multiple onChange={e=>void uploadAuditFiles(e.target.files,"finding",f.id)}/>}</div>
                   <p><strong>Finding Owner:</strong> {f.finding_owner || "N/A"}</p>
                   <p><strong>Response Due Date:</strong> {f.response_due_date || "N/A"}</p>
                   <p><strong>Status:</strong> <StatusBadge status={f.finding_status || "open"} /></p>
@@ -1020,15 +1037,15 @@ export default function AuditDetailPage() {
                   <p><StatusBadge status={f.finding_status || "open"} /> Response is assigned to <strong>{f.finding_owner}</strong> through My Workspace.</p>
                 )}
                 <FormField label="Auditee Response">
-                  <textarea value={findingResponses[f.id]?.auditee_response || ""} onChange={(e)=>setFindingResponses({...findingResponses,[f.id]:{...(findingResponses[f.id]||{}),auditee_response:e.target.value}})} disabled={isLocked || f.finding_status === "closed" || String(f.finding_owner || "").trim().toLowerCase() !== currentUserEmail} rows={4} style={standardTextareaStyle}/>
+                  <textarea value={findingResponses[f.id]?.auditee_response || ""} onChange={(e)=>setFindingResponses({...findingResponses,[f.id]:{...(findingResponses[f.id]||{}),auditee_response:e.target.value}})} disabled={isLocked || !canRespondToAuditFinding(access,f.finding_owner,currentUserEmail,f.finding_status)} rows={4} style={standardTextareaStyle}/>
                 </FormField>
                 <FormField label="Correction / Immediate Action">
-                  <textarea value={findingResponses[f.id]?.correction || ""} onChange={(e)=>setFindingResponses({...findingResponses,[f.id]:{...(findingResponses[f.id]||{}),correction:e.target.value}})} disabled={isLocked || f.finding_status === "closed" || String(f.finding_owner || "").trim().toLowerCase() !== currentUserEmail} rows={4} style={standardTextareaStyle}/>
+                  <textarea value={findingResponses[f.id]?.correction || ""} onChange={(e)=>setFindingResponses({...findingResponses,[f.id]:{...(findingResponses[f.id]||{}),correction:e.target.value}})} disabled={isLocked || !canRespondToAuditFinding(access,f.finding_owner,currentUserEmail,f.finding_status)} rows={4} style={standardTextareaStyle}/>
                 </FormField>
                 <FormField label={f.finding_severity === "observation" ? "Corrective Action (Optional for Observation)" : "Corrective Action"}>
-                  <textarea value={findingResponses[f.id]?.corrective_action || ""} onChange={(e)=>setFindingResponses({...findingResponses,[f.id]:{...(findingResponses[f.id]||{}),corrective_action:e.target.value}})} disabled={isLocked || f.finding_status === "closed" || String(f.finding_owner || "").trim().toLowerCase() !== currentUserEmail} rows={4} style={standardTextareaStyle}/>
+                  <textarea value={findingResponses[f.id]?.corrective_action || ""} onChange={(e)=>setFindingResponses({...findingResponses,[f.id]:{...(findingResponses[f.id]||{}),corrective_action:e.target.value}})} disabled={isLocked || !canRespondToAuditFinding(access,f.finding_owner,currentUserEmail,f.finding_status)} rows={4} style={standardTextareaStyle}/>
                 </FormField>
-                {!isLocked && f.finding_status !== "closed" && String(f.finding_owner || "").trim().toLowerCase() === currentUserEmail && <button type="button" onClick={()=>saveFindingResponse(f)} style={primaryButtonStyle}>Submit Response for Verification</button>}
+                {!isLocked && canRespondToAuditFinding(access,f.finding_owner,currentUserEmail,f.finding_status) && <button type="button" onClick={()=>saveFindingResponse(f)} style={primaryButtonStyle}>Submit Response for Verification</button>}
                 {responseMessages[f.id] && <p style={{fontWeight:600}}>{responseMessages[f.id]}</p>}
               </div>
 
