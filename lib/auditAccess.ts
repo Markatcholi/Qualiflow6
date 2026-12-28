@@ -46,3 +46,33 @@ export async function submitAuditFindingResponse(tenantId: string, auditId: stri
   });
   if (error) throw new Error(error.message);
 }
+
+export function canVerifyAuditFinding(access: AuditFunctionalAccess, leadEmail: string | null | undefined, actorEmail: string, status: string | null | undefined) {
+  return status === "response_submitted" && (!access.enforced ||
+    (hasAuditPermission(access,"audit.verify") && !!actorEmail.trim() &&
+      String(leadEmail || "").trim().toLowerCase() === actorEmail.trim().toLowerCase()));
+}
+
+export async function decideAuditFindingVerification(tenantId:string,auditId:string,findingId:string,taskId:string|null,decision:"accept"|"return",notes:string) {
+  const {error}=await supabase.rpc("qualisphere_decide_audit_finding_verification",{
+    p_tenant_id:tenantId,p_audit_id:auditId,p_finding_id:findingId,p_task_id:taskId,p_decision:decision,p_notes:notes
+  });
+  if(error) throw new Error(error.message);
+}
+
+export type AuditEscalationOptions = {capa_allowed:boolean;scar_allowed:boolean;capa_owners:string[]};
+export const deniedAuditEscalation:AuditEscalationOptions={capa_allowed:false,scar_allowed:false,capa_owners:[]};
+
+export async function fetchAuditEscalationOptions(tenantId:string,auditId:string):Promise<AuditEscalationOptions> {
+  const {data,error}=await supabase.rpc("qualisphere_audit_escalation_options",{p_tenant_id:tenantId,p_audit_id:auditId});
+  if(error||!data||!Array.isArray(data.capa_owners)) throw new Error(error?.message||"Unable to verify escalation permissions.");
+  return {capa_allowed:data.capa_allowed===true,scar_allowed:data.scar_allowed===true,capa_owners:data.capa_owners};
+}
+
+export async function createAuditFindingEscalation(tenantId:string,auditId:string,findingId:string,kind:"capa"|"scar",owner:string|null) {
+  const {data,error}=await supabase.rpc("qualisphere_create_audit_finding_escalation",{
+    p_tenant_id:tenantId,p_audit_id:auditId,p_finding_id:findingId,p_kind:kind,p_capa_owner:owner
+  });
+  if(error||!data) throw new Error(error?.message||"Unable to create linked escalation record.");
+  return data;
+}
