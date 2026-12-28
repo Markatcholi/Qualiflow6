@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "../../../../../../lib/supabaseClient";
-import { canRespondToAuditFinding, deniedAuditAccess, fetchAuditAccess, hasAuditPermission, submitAuditFindingResponse } from "../../../../../../lib/auditAccess";
+import { canRespondToAuditFinding, decideAuditFindingVerification, deniedAuditAccess, fetchAuditAccess, hasAuditPermission, submitAuditFindingResponse } from "../../../../../../lib/auditAccess";
 
 export default function AuditFindingTaskPage() {
   const params = useParams<{ id: string; findingId: string }>();
@@ -150,6 +150,11 @@ export default function AuditFindingTaskPage() {
     const notes=verificationNotes.trim(); if(!notes)return setMessage("Verification Notes are required.");
     const escalationComplete=!!finding.linked_scar_id||!!finding.linked_capa_id||!!String(finding.escalation_justification||"").trim();
     if(finding.finding_severity==="major"&&!escalationComplete)return setMessage("Major Finding requires linked CAPA/SCAR or a saved risk-based justification before response verification.");
+    if(access.enforced){
+      try {await decideAuditFindingVerification(finding.tenant_id,audit.id,finding.id,task.id,decision,notes);setMessage(decision==="accept"?"Finding response verified and finding closed.":"Finding returned to the Finding Owner for additional action.");await load();}
+      catch(e:any){setMessage(e?.message||"Finding verification failed.");}
+      return;
+    }
     const now=new Date().toISOString();
     const update=decision==="accept"?{verification_notes:notes,verification_draft_notes:null,verification_draft_updated_at:null,verified_by:email,verified_at:now,finding_status:"closed",closed_at:now}:{verification_draft_notes:null,verification_draft_updated_at:null,verified_by:null,verified_at:null,finding_status:"returned_for_action",closed_at:null};
     const {error}=await supabase.from("audit_findings").update(update).eq("id",finding.id).eq("tenant_id",finding.tenant_id); if(error)return setMessage(error.message);
