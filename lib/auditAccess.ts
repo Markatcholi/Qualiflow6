@@ -106,3 +106,51 @@ export async function decideAuditClosureApproval(tenantId:string,auditId:string,
   const {error}=await supabase.rpc("qualisphere_decide_audit_closure",{p_tenant_id:tenantId,p_audit_id:auditId,p_task_id:taskId,p_decision:decision,p_comment:comment,p_signature_email:signatureEmail});
   if(error) throw new Error(error.message);
 }
+
+export function auditWorkspaceTaskAllowed(access:AuditFunctionalAccess,task:any,audit:any,finding:any,actorEmail:string) {
+  const email=(v:any)=>String(v||"").trim().toLowerCase();
+  const actor=email(actorEmail);
+  if(!audit || !actor || email(task.assigned_to_email)!==actor || !hasAuditPermission(access,"audit.view")) return false;
+  if(!access.enforced || task.status!=="pending") return true;
+  const unlocked=!audit.is_locked && audit.status!=="closed" && audit.closure_approval_status!=="pending";
+  switch(task.task_type) {
+    case "audit_finding_response": return unlocked && !!finding && Number(task.audit_response_cycle||1)===Number(finding.response_cycle||1) &&
+      canRespondToAuditFinding(access,finding.finding_owner,actor,finding.finding_status);
+    case "audit_finding_verification": return unlocked && !!finding && Number(task.audit_response_cycle||1)===Number(finding.response_cycle||1) &&
+      canVerifyAuditFinding(access,audit.lead_auditor_email,actor,finding.finding_status);
+    case "audit_closure_approval": return canApproveAuditClosure(access,audit,task,actor);
+    case "audit_closure_rework": return unlocked && audit.closure_approval_status==="rejected" && canSubmitAuditClosure(access,audit,actor);
+    default: return false;
+  }
+}
+
+export function auditWorkspaceOwnedAllowed(access:AuditFunctionalAccess,audit:any,tenantId:string,actorEmail:string) {
+  if(audit.tenant_id!==tenantId) return false;
+  if(!access.enforced) return true;
+  return !!actorEmail.trim() && String(audit.owner_email||"").trim().toLowerCase()===actorEmail.trim().toLowerCase() &&
+    hasAuditPermission(access,"audit.own") && !audit.is_locked && audit.status!=="closed" && audit.closure_approval_status!=="pending";
+}
+
+// Resolve parent records in the selected company, including for users belonging
+// to more than one company. Missing/failed lookups fail closed for Audit only.
+export async function filterAuditWorkspaceTasks(tenantId:string,access:AuditFunctionalAccess,tasks:any[],actorEmail:string):Promise<any[]> {
+  const isFinding=(t:any)=>String(t.entity_type||"").toLowerCase()==="audit_finding";
+  const isAudit=(t:any)=>String(t.entity_type||"").toLowerCase()==="audit";
+  const auditTasks=tasks.filter(t=>isAudit(t)||isFinding(t));
+  if(!auditTasks.length) return tasks;
+  const other=tasks.filter(t=>!isAudit(t)&&!isFinding(t));
+  if(!tenantId||!hasAuditPermission(access,"audit.view")) return other;
+  const findingIds=[...new Set(auditTasks.filter(isFinding).map(t=>t.entity_id).filter(Boolean))];
+  const findingRows=findingIds.length ? await supabase.from("audit_findings").select("id,audit_id,finding_owner,finding_status,response_cycle").eq("tenant_id",tenantId).in("id",findingIds) : {data:[],error:null};
+  const findings=new Map<string,any>((findingRows.data||[]).map((f:any)=>[String(f.id),f]));
+  const ids=[...new Set([...auditTasks.filter(isAudit).map(t=>t.entity_id),...Array.from(findings.values()).map(f=>f.audit_id)].filter(Boolean))];
+  const auditRows=ids.length ? await supabase.from("audits").select("id,owner_email,lead_auditor_email,status,is_locked,closure_approval_status,closure_approver_email,closure_submitted_by").eq("tenant_id",tenantId).in("id",ids) : {data:[],error:null};
+  const audits=new Map<string,any>((auditRows.data||[]).map((a:any)=>[String(a.id),a]));
+  if(findingRows.error||auditRows.error) console.warn("Audit workspace record lookup failed; inaccessible tasks hidden.");
+  return tasks.flatMap(t=>{
+    if(!isAudit(t)&&!isFinding(t)) return [t];
+    const f=isFinding(t)?findings.get(String(t.entity_id)):null;
+    const a=audits.get(String(isFinding(t)?f?.audit_id:t.entity_id));
+    return auditWorkspaceTaskAllowed(access,t,a,f,actorEmail)?[{...t,parent_audit_id:f?.audit_id}]:[];
+  });
+}
