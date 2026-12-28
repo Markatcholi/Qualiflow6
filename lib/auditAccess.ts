@@ -76,3 +76,33 @@ export async function createAuditFindingEscalation(tenantId:string,auditId:strin
   if(error||!data) throw new Error(error?.message||"Unable to create linked escalation record.");
   return data;
 }
+
+export function canSubmitAuditClosure(access:AuditFunctionalAccess,audit:any,actorEmail:string) {
+  return !access.enforced || (hasAuditPermission(access,"audit.submit") && !!actorEmail.trim() &&
+    (hasAuditPermission(access,"audit.coordinate") || String(audit?.owner_email||"").trim().toLowerCase()===actorEmail.trim().toLowerCase()));
+}
+
+export function canApproveAuditClosure(access:AuditFunctionalAccess,audit:any,task:any,actorEmail:string) {
+  const actor=actorEmail.trim().toLowerCase();
+  const email=(value:any)=>String(value||"").trim().toLowerCase();
+  if (!actor || !task || task.task_type!=="audit_closure_approval" || task.status!=="pending" ||
+      email(task.assigned_to_email)!==actor || audit?.closure_approval_status!=="pending") return false;
+  return !access.enforced || (hasAuditPermission(access,"audit.approve") &&
+    email(audit.closure_approver_email)===actor && ![audit.owner_email,audit.lead_auditor_email,audit.closure_submitted_by].some(value=>email(value)===actor));
+}
+
+export async function fetchEligibleAuditClosureApprovers(tenantId:string,auditId:string):Promise<string[]> {
+  const {data,error}=await supabase.rpc("qualisphere_audit_eligible_closure_approvers",{p_tenant_id:tenantId,p_audit_id:auditId});
+  if(error) throw new Error(error.message);
+  return (data||[]).map((row:{email:string})=>row.email);
+}
+
+export async function submitAuditClosure(tenantId:string,auditId:string,approverEmail:string,dueDate:string) {
+  const {error}=await supabase.rpc("qualisphere_submit_audit_closure",{p_tenant_id:tenantId,p_audit_id:auditId,p_approver_email:approverEmail,p_due_date:dueDate});
+  if(error) throw new Error(error.message);
+}
+
+export async function decideAuditClosureApproval(tenantId:string,auditId:string,taskId:string,decision:"approved"|"rejected",comment:string,signatureEmail:string) {
+  const {error}=await supabase.rpc("qualisphere_decide_audit_closure",{p_tenant_id:tenantId,p_audit_id:auditId,p_task_id:taskId,p_decision:decision,p_comment:comment,p_signature_email:signatureEmail});
+  if(error) throw new Error(error.message);
+}
