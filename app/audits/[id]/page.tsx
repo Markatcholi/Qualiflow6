@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
-import { canManageAudit, canRespondToAuditFinding, canVerifyAuditFinding, createAuditFindingEscalation, decideAuditFindingVerification, deniedAuditAccess, deniedAuditEscalation, fetchAuditAccess, fetchAuditEscalationOptions, fetchEligibleAuditFindingOwners, hasAuditPermission, submitAuditFindingResponse } from "../../../lib/auditAccess";
+import { canSubmitAuditClosure, canApproveAuditClosure, fetchEligibleAuditClosureApprovers, submitAuditClosure, decideAuditClosureApproval, canManageAudit, canRespondToAuditFinding, canVerifyAuditFinding, createAuditFindingEscalation, decideAuditFindingVerification, deniedAuditAccess, deniedAuditEscalation, fetchAuditAccess, fetchAuditEscalationOptions, fetchEligibleAuditFindingOwners, hasAuditPermission, submitAuditFindingResponse } from "../../../lib/auditAccess";
 import {
   StatusBadge,
   EmptyStateCard,
@@ -41,6 +41,8 @@ export default function AuditDetailPage() {
   const [verificationNotes, setVerificationNotes] = useState<Record<string, string>>({});
   const [verificationMessages, setVerificationMessages] = useState<Record<string, string>>({});
   const [closureApproverEmail, setClosureApproverEmail] = useState("");
+  const [eligibleClosureApprovers,setEligibleClosureApprovers]=useState<string[]>([]);
+  const [closureBusy,setClosureBusy]=useState(false);
   const [closureDueDate, setClosureDueDate] = useState("");
   const [closureMessage, setClosureMessage] = useState("");
   const [closureTasks, setClosureTasks] = useState<any[]>([]);
@@ -93,6 +95,7 @@ export default function AuditDetailPage() {
 
   const fetchData = async () => {
     setEligibleFindingOwners([]);
+    setEligibleClosureApprovers([]);
     setEscalationOptions(deniedAuditEscalation);
     const tenantId = typeof window !== "undefined"
       ? window.localStorage.getItem("qualisphere_active_tenant_id") || ""
@@ -132,6 +135,10 @@ export default function AuditDetailPage() {
     if (findingsRes.error) alert(findingsRes.error.message);
 
     setAudit(auditRes.data);
+    if(verifiedAccess.enforced && hasAuditPermission(verifiedAccess,"audit.submit") && auditRes.data.closure_approval_status!=="pending" && !auditRes.data.is_locked) {
+      try { setEligibleClosureApprovers(await fetchEligibleAuditClosureApprovers(tenantId,id)); }
+      catch(e:any) { setClosureMessage(e?.message||"Unable to load eligible closure approvers."); }
+    }
     if (verifiedAccess.enforced && hasAuditPermission(verifiedAccess,"audit.own")) {
       try { setEligibleFindingOwners(await fetchEligibleAuditFindingOwners(tenantId,id)); setEscalationOptions(await fetchAuditEscalationOptions(tenantId,id)); }
       catch(e:any) { setFindingMessage(e?.message||"Unable to load eligible Finding Owners."); }
@@ -158,7 +165,7 @@ export default function AuditDetailPage() {
     setClosureApproverEmail(auditRes.data?.closure_approver_email || "");
     setFindings(findingsRes.data || []);
     const closureTaskRes = await supabase.from("approval_tasks").select("*")
-      .eq("entity_type","audit").eq("entity_id",id).eq("task_type","audit_closure_approval")
+      .eq("entity_type","audit").eq("entity_id",id).in("task_type",["audit_closure_approval","audit_closure_rework"])
       .order("created_at",{ascending:false});
     setClosureTasks(closureTaskRes.data || []);
 
@@ -747,6 +754,7 @@ export default function AuditDetailPage() {
 
   const submitAuditClosureApproval = async () => {
     if (isLocked) return alert("This audit is already closed and locked.");
+    if (closureBusy || !canSubmitAuditClosure(access,audit,currentUserEmail)) return;
     if (findings.some((finding:any)=>finding.finding_status !== "closed")) return setClosureMessage("All findings must be verified and closed before closure approval.");
     const approver = closureApproverEmail.trim().toLowerCase();
     if (!approver) return setClosureMessage("Closure Approver Email is required.");
@@ -756,6 +764,14 @@ export default function AuditDetailPage() {
     if (!ownerEmail) return setClosureMessage("Unable to identify the logged-in audit owner.");
     if (approver === ownerEmail) return setClosureMessage("Closure approver must be different from the submitting audit owner.");
 
+    if (access.enforced) {
+      if (!eligibleClosureApprovers.includes(approver)) return setClosureMessage("Select an eligible independent Audit Approver.");
+      setClosureBusy(true);
+      try { await submitAuditClosure(audit.tenant_id,id,approver,closureDueDate); setClosureMessage("Audit closure submitted to My Workspace."); await fetchData(); }
+      catch(e:any) { setClosureMessage(e?.message||"Unable to submit audit closure."); }
+      finally { setClosureBusy(false); }
+      return;
+    }
     const pending = closureTasks.find((t:any)=>t.task_type==="audit_closure_approval" && t.status==="pending");
     if (pending) return setClosureMessage("A closure approval is already pending.");
 
@@ -791,12 +807,20 @@ export default function AuditDetailPage() {
   };
 
   const decideAuditClosure = async (decision: "approved" | "rejected") => {
-    const task = closureTasks.find((t:any) => t.status === "pending");
+    const task = closureTasks.find((t:any) => t.task_type==="audit_closure_approval" && t.status === "pending");
     if (!task) return setClosureMessage("No pending Audit Closure Approval task was found.");
+    if (closureBusy || !canApproveAuditClosure(access,audit,task,currentUserEmail)) return setClosureMessage("Only the authorized assigned closure approver can make this decision.");
     if ((task.assigned_to_email || "").toLowerCase() !== currentUserEmail) return setClosureMessage("Only the assigned closure approver can make this decision.");
     if (reviewerSignatureEmail.trim().toLowerCase() !== currentUserEmail) return setClosureMessage("Electronic signature email must match the logged-in reviewer.");
     if (decision === "rejected" && !reviewerComment.trim()) return setClosureMessage("Reviewer comment is required when rejecting audit closure.");
     if (!window.confirm(`Electronic Signature:\n\nI ${decision === "approved" ? "approve" : "reject"} closure of this audit.`)) return;
+    if(access.enforced) {
+      setClosureBusy(true);
+      try { await decideAuditClosureApproval(audit.tenant_id,id,task.id,decision,reviewerComment,reviewerSignatureEmail); setClosureMessage(`Audit closure ${decision}.`); setReviewerSignatureEmail(""); await fetchData(); }
+      catch(e:any) { setClosureMessage(e?.message||"Unable to decide audit closure."); }
+      finally { setClosureBusy(false); }
+      return;
+    }
     const now = new Date().toISOString();
     const { error: taskError } = await supabase.from("approval_tasks").update({
       status: decision,
@@ -1136,6 +1160,8 @@ export default function AuditDetailPage() {
         <p><strong>Submitted By:</strong> {audit.closure_submitted_by || "N/A"}</p>
         <p><strong>Submitted At:</strong> {audit.closure_submitted_at || "N/A"}</p>
         <p><strong>Closure Approver:</strong> {audit.closure_approver_email || "N/A"}</p>
+        {audit.closure_approval_status==="rejected" && audit.closure_decision_comment && <p><strong>Rejection Comment:</strong> {audit.closure_decision_comment}</p>}
+        {closureTasks.filter(t=>t.task_type==="audit_closure_rework" && t.status==="pending").map(t=><p key={t.id}><strong>Returned to:</strong> {t.assigned_to_email}</p>)}
         {(() => {
           const currentClosureTask = closureTasks
             .filter((task:any) => task.task_type === "audit_closure_approval")
@@ -1169,14 +1195,14 @@ export default function AuditDetailPage() {
             </div>
           );
         })()}
-        {!isLocked && audit.closure_approval_status !== "pending" && audit.closure_approval_status !== "approved" && (
+        {!isLocked && audit.closure_approval_status !== "pending" && audit.closure_approval_status !== "approved" && canSubmitAuditClosure(access,audit,currentUserEmail) && (
           <>
-            <FormField label="Closure Approver Email"><input type="email" value={closureApproverEmail} onChange={(e)=>setClosureApproverEmail(e.target.value)} style={inputStyle}/></FormField>
+            <FormField label="Closure Approver Email">{access.enforced ? <select value={closureApproverEmail} onChange={(e)=>setClosureApproverEmail(e.target.value)} style={inputStyle}><option value="">Select Audit Approver</option>{eligibleClosureApprovers.map(email=><option key={email} value={email}>{email}</option>)}</select> : <input type="email" value={closureApproverEmail} onChange={(e)=>setClosureApproverEmail(e.target.value)} style={inputStyle}/>}</FormField>
             <FormField label="Closure Approval Due Date"><input type="date" value={closureDueDate} onChange={(e)=>setClosureDueDate(e.target.value)} style={inputStyle}/></FormField>
-            <button type="button" onClick={submitAuditClosureApproval} style={primaryButtonStyle}>Submit Audit for Closure Approval</button>
+            <button type="button" onClick={submitAuditClosureApproval} disabled={closureBusy || (access.enforced && (!eligibleClosureApprovers.includes(closureApproverEmail) || findings.some(f=>f.finding_status!=="closed" || !f.verified_by || !f.verified_at || !f.closed_at)))} style={primaryButtonStyle}>Submit Audit for Closure Approval</button>
           </>
         )}
-        {audit.closure_approval_status === "pending" && closureTasks.some((t:any) => t.status === "pending" && (t.assigned_to_email || "").toLowerCase() === currentUserEmail) && (
+        {audit.closure_approval_status === "pending" && closureTasks.some((t:any) => canApproveAuditClosure(access,audit,t,currentUserEmail)) && (
           <div style={{marginTop:"18px",padding:"16px",border:"2px solid #2563eb",borderRadius:"10px",background:"#eff6ff"}}>
             <h3 style={{marginTop:0}}>Reviewer Decision</h3>
             <p>Review the complete read-only audit package above, then approve or reject closure.</p>
@@ -1187,8 +1213,8 @@ export default function AuditDetailPage() {
               <input type="email" value={reviewerSignatureEmail} onChange={(e)=>setReviewerSignatureEmail(e.target.value)} style={inputStyle} />
             </FormField>
             <div style={{display:"flex",gap:"10px",flexWrap:"wrap"}}>
-              <button type="button" onClick={()=>decideAuditClosure("approved")} style={primaryButtonStyle}>Approve Audit Closure</button>
-              <button type="button" onClick={()=>decideAuditClosure("rejected")}>Reject Audit Closure</button>
+              <button type="button" onClick={()=>decideAuditClosure("approved")} disabled={closureBusy} style={primaryButtonStyle}>Approve Audit Closure</button>
+              <button type="button" onClick={()=>decideAuditClosure("rejected")} disabled={closureBusy}>Reject Audit Closure</button>
             </div>
           </div>
         )}
