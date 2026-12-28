@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { deniedAuditAccess, fetchAuditAccess, filterAuditWorkspaceTasks, auditWorkspaceOwnedAllowed } from "../../lib/auditAccess";
 import { supabase } from "../../lib/supabaseClient";
 
 export default function MyApprovalTasksPage() {
@@ -63,6 +64,7 @@ export default function MyApprovalTasksPage() {
     }
 
     const activeTenantId = typeof window !== "undefined" ? window.localStorage.getItem("qualisphere_active_tenant_id") || "" : "";
+    const auditAccess=await fetchAuditAccess(activeTenantId).catch(()=>deniedAuditAccess);
     let ownedAuditData:any[] = [];
     if (activeTenantId) {
       const { data: auditOwnerData, error: ownedAuditError } = await supabase
@@ -80,27 +82,17 @@ export default function MyApprovalTasksPage() {
       ownedAuditData = auditOwnerData || [];
     }
 
-    const auditFindingTaskIds = (data || [])
-      .filter((task:any) => String(task.entity_type || "").toLowerCase() === "audit_finding")
-      .map((task:any) => task.entity_id)
-      .filter(Boolean);
-    let auditFindingParents:Record<string,string> = {};
-    if (auditFindingTaskIds.length > 0) {
-      const { data:findingRows } = await supabase.from("audit_findings")
-        .select("id,audit_id").in("id", auditFindingTaskIds);
-      (findingRows || []).forEach((row:any) => { auditFindingParents[row.id] = row.audit_id; });
-    }
+    const scopedTasks=await filterAuditWorkspaceTasks(activeTenantId,auditAccess,data||[],normalizedEmail);
 
     const { data: capaRoleRows, error: capaRoleError } = await supabase.rpc("qualisphere_current_capa_role_codes");
     const capaRoleCodes = new Set((capaRoleRows || []).map((row: any) => String(row.role_code || "")));
     const capaPermissionActive = capaRoleCodes.has("capa_permission_enforced");
-    const assignedTaskItems = (data || []).filter((task: any) =>
+    const assignedTaskItems = scopedTasks.filter((task: any) =>
       String(task.entity_type || "").toLowerCase() !== "capa" || task.status !== "pending" ||
       (!capaRoleError && (!capaPermissionActive || capaRoleCodes.has(task.task_type === "capa_implementation_task" ? "capa_task_owner" : "approver")))
     ).map((task: any) => ({
       ...task,
       workspace_item_type: "assigned_task",
-      parent_audit_id: String(task.entity_type || "").toLowerCase() === "audit_finding" ? auditFindingParents[task.entity_id] : undefined,
     }));
 
     const ownedCapaItems = (ownedCapaData || [])
@@ -110,7 +102,7 @@ export default function MyApprovalTasksPage() {
         workspace_item_type: "owned_capa",
       }));
 
-    const ownedAuditItems = ownedAuditData.map((audit:any) => ({ ...audit, workspace_item_type:"owned_audit" }));
+    const ownedAuditItems = ownedAuditData.filter(a=>auditWorkspaceOwnedAllowed(auditAccess,a,activeTenantId,normalizedEmail)).map((audit:any) => ({ ...audit, workspace_item_type:"owned_audit" }));
 
     const visibleTasks = requestedCapaTaskId
       ? assignedTaskItems.filter((task: any) => task.id === requestedCapaTaskId && task.entity_type === "capa" && task.task_type === "capa_implementation_task")
