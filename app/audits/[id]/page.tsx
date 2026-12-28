@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
-import { canManageAudit, canRespondToAuditFinding, deniedAuditAccess, fetchAuditAccess, fetchEligibleAuditFindingOwners, hasAuditPermission, submitAuditFindingResponse } from "../../../lib/auditAccess";
+import { canManageAudit, canRespondToAuditFinding, canVerifyAuditFinding, createAuditFindingEscalation, decideAuditFindingVerification, deniedAuditAccess, deniedAuditEscalation, fetchAuditAccess, fetchAuditEscalationOptions, fetchEligibleAuditFindingOwners, hasAuditPermission, submitAuditFindingResponse } from "../../../lib/auditAccess";
 import {
   StatusBadge,
   EmptyStateCard,
@@ -31,6 +31,8 @@ export default function AuditDetailPage() {
   });
   const [findingMessage, setFindingMessage] = useState("");
   const [eligibleFindingOwners,setEligibleFindingOwners]=useState<string[]>([]);
+  const [escalationOptions,setEscalationOptions]=useState(deniedAuditEscalation);
+  const [escalationOwners,setEscalationOwners]=useState<Record<string,string>>({});
   const [newFindingEvidenceFiles,setNewFindingEvidenceFiles]=useState<File[]>([]);
   const [creatingFinding,setCreatingFinding]=useState(false);
   const [showFindingForm,setShowFindingForm]=useState(false);
@@ -53,6 +55,8 @@ export default function AuditDetailPage() {
   const [accessMessage,setAccessMessage]=useState("");
   const canManageRecord = !!audit && canManageAudit(access, audit.owner_email, currentUserEmail);
   const canEditAudit = canManageRecord && !audit?.is_locked && audit?.status !== "closed" && audit?.closure_approval_status !== "pending";
+  const canVerifyFinding = (finding:any) => !!audit && (!access.enforced || (!audit.is_locked && audit.status!=="closed" && audit.closure_approval_status!=="pending")) && canVerifyAuditFinding(access,audit.lead_auditor_email,currentUserEmail,finding.finding_status);
+  const canEvaluateEscalation = (finding:any) => !access.enforced || (finding.finding_status!=="closed" && (canEditAudit || canVerifyFinding(finding)));
 
   const uploadAuditFiles=async(files:FileList|null,kind:"execution"|"finding",findingId?:string)=>{
     if(!files?.length||!audit||isLocked||(!canEditAudit && (kind==="execution"||access.enforced)))return;
@@ -89,6 +93,7 @@ export default function AuditDetailPage() {
 
   const fetchData = async () => {
     setEligibleFindingOwners([]);
+    setEscalationOptions(deniedAuditEscalation);
     const tenantId = typeof window !== "undefined"
       ? window.localStorage.getItem("qualisphere_active_tenant_id") || ""
       : "";
@@ -128,7 +133,7 @@ export default function AuditDetailPage() {
 
     setAudit(auditRes.data);
     if (verifiedAccess.enforced && hasAuditPermission(verifiedAccess,"audit.own")) {
-      try { setEligibleFindingOwners(await fetchEligibleAuditFindingOwners(tenantId,id)); }
+      try { setEligibleFindingOwners(await fetchEligibleAuditFindingOwners(tenantId,id)); setEscalationOptions(await fetchAuditEscalationOptions(tenantId,id)); }
       catch(e:any) { setFindingMessage(e?.message||"Unable to load eligible Finding Owners."); }
     }
     if (auditRes.data) {
@@ -455,7 +460,7 @@ export default function AuditDetailPage() {
   };
 
   const verifyFinding = async (finding: any, decision: "accept" | "return") => {
-    if (isLocked) return alert("This audit is locked and cannot be edited.");
+    if (isLocked || (access.enforced && !canVerifyFinding(finding))) return setVerificationMessages({...verificationMessages,[finding.id]:"Assigned Lead Auditor verification permission is required."});
     if (finding.finding_status !== "response_submitted") {
       return setVerificationMessages({...verificationMessages,[finding.id]:"A response must be submitted before verification."});
     }
@@ -470,6 +475,12 @@ export default function AuditDetailPage() {
     const notes = String(verificationNotes[finding.id] || "").trim();
     if (!notes) return setVerificationMessages({...verificationMessages,[finding.id]:"Verification Notes are required."});
 
+    if (access.enforced) {
+      try { await decideAuditFindingVerification(audit.tenant_id,id,finding.id,verificationTask.id,decision,notes);
+        setVerificationMessages({...verificationMessages,[finding.id]:decision==="accept"?"Finding verified and closed.":"Finding returned for additional action."}); await fetchData(); }
+      catch(e:any) { setVerificationMessages({...verificationMessages,[finding.id]:e?.message||"Verification failed."}); }
+      return;
+    }
     const { data:userData } = await supabase.auth.getUser();
     const email = userData?.user?.email || "";
     if (!email) return setVerificationMessages({...verificationMessages,[finding.id]:"Unable to verify the logged-in reviewer."});
@@ -523,13 +534,18 @@ export default function AuditDetailPage() {
   };
 
   const createScarFromFinding = async (finding: any) => {
-    if (isLocked) return alert("This audit is locked and cannot be edited.");
+    if (isLocked || (access.enforced && (!canEditAudit || finding.finding_status==="closed" || !escalationOptions.scar_allowed))) return alert("Audit management and SCAR access are required.");
     if (finding.linked_scar_id) return alert("This finding already has a linked SCAR.");
 
     const confirmed = window.confirm(
       "Create a linked SCAR from this audit finding? This will auto-populate the SCAR with audit finding details."
     );
     if (!confirmed) return;
+    if (access.enforced) {
+      try { await createAuditFindingEscalation(audit.tenant_id,id,finding.id,"scar",null); alert("Linked SCAR created."); await fetchData(); }
+      catch(e:any) { alert(e?.message||"Linked SCAR creation failed."); }
+      return;
+    }
 
     const { data: userData } = await supabase.auth.getUser();
     const userEmail = userData?.user?.email || "unknown";
@@ -610,13 +626,19 @@ export default function AuditDetailPage() {
   };
 
   const createCapaFromFinding = async (finding: any) => {
-    if (isLocked) return alert("This audit is locked and cannot be edited.");
+    if (isLocked || (access.enforced && (!canEditAudit || finding.finding_status==="closed" || !escalationOptions.capa_allowed))) return alert("Audit management and CAPA initiation permission are required.");
+    if (access.enforced && !escalationOptions.capa_owners.includes(escalationOwners[finding.id]||"")) return alert("Select an authorized CAPA Owner.");
     if (finding.linked_capa_id) return alert("This finding already has a linked CAPA.");
 
     const confirmed = window.confirm(
       "Create a linked CAPA from this audit finding? Use CAPA for systemic, major, critical, or enterprise-level corrective action."
     );
     if (!confirmed) return;
+    if (access.enforced) {
+      try { await createAuditFindingEscalation(audit.tenant_id,id,finding.id,"capa",escalationOwners[finding.id]); alert("Linked CAPA created."); await fetchData(); }
+      catch(e:any) { alert(e?.message||"Linked CAPA creation failed."); }
+      return;
+    }
 
     const { data: userData } = await supabase.auth.getUser();
     const userEmail = userData?.user?.email || "unknown";
@@ -689,7 +711,7 @@ export default function AuditDetailPage() {
   };
 
   const saveEscalationJustification = async (finding: any) => {
-    if (isLocked) return alert("This audit is locked and cannot be edited.");
+    if (isLocked || !canEvaluateEscalation(finding)) return alert("Audit escalation evaluation permission is required.");
 
     const justification = escalationJustifications[finding.id] || "";
     if (!justification.trim()) return alert("Escalation justification is required.");
@@ -1061,10 +1083,10 @@ export default function AuditDetailPage() {
                 ) : (
                   <>
                     <FormField label="Verification Notes">
-                      <textarea value={verificationNotes[f.id] || ""} onChange={(e)=>setVerificationNotes({...verificationNotes,[f.id]:e.target.value})} disabled={isLocked || f.finding_status !== "response_submitted"} rows={4} style={standardTextareaStyle}/>
+                      <textarea value={verificationNotes[f.id] || ""} onChange={(e)=>setVerificationNotes({...verificationNotes,[f.id]:e.target.value})} disabled={isLocked || !canVerifyFinding(f)} rows={4} style={standardTextareaStyle}/>
                     </FormField>
                     {f.finding_status === "response_submitted" ? (
-                      <div style={{display:"flex",gap:"8px",flexWrap:"wrap"}}>
+                      canVerifyFinding(f) && <div style={{display:"flex",gap:"8px",flexWrap:"wrap"}}>
                         <button type="button" onClick={()=>verifyFinding(f,"accept")} disabled={isLocked} style={primaryButtonStyle}>Accept & Close Finding</button>
                         <button type="button" onClick={()=>verifyFinding(f,"return")} disabled={isLocked}>Return for Additional Action</button>
                       </div>
@@ -1075,11 +1097,12 @@ export default function AuditDetailPage() {
               </div>
 
               <div style={{ borderTop: "1px solid #e5e7eb", paddingTop: "12px", marginTop: "12px" }}><h4 style={{marginTop:0}}>Escalation Evaluation — Complete Before Response Verification</h4><div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                <button type="button" onClick={() => createScarFromFinding(f)} disabled={isLocked || !!f.linked_scar_id}>
+                <button type="button" onClick={() => createScarFromFinding(f)} disabled={isLocked || !!f.linked_scar_id || (access.enforced && (!canEditAudit || f.finding_status==="closed" || !escalationOptions.scar_allowed))}>
                   Create Linked SCAR
                 </button>
 
-                <button type="button" onClick={() => createCapaFromFinding(f)} disabled={isLocked || !!f.linked_capa_id}>
+                {access.enforced && canEditAudit && f.finding_status!=="closed" && escalationOptions.capa_allowed && !f.linked_capa_id && <label>CAPA Owner <select value={escalationOwners[f.id]||""} onChange={e=>setEscalationOwners({...escalationOwners,[f.id]:e.target.value})} style={inputStyle}><option value="">Select CAPA Owner</option>{escalationOptions.capa_owners.map(email=><option key={email} value={email}>{email}</option>)}</select></label>}
+                <button type="button" onClick={() => createCapaFromFinding(f)} disabled={isLocked || !!f.linked_capa_id || (access.enforced && (!canEditAudit || f.finding_status==="closed" || !escalationOptions.capa_allowed || !escalationOptions.capa_owners.includes(escalationOwners[f.id]||"")))}>
                   Create Linked CAPA
                 </button>
               </div></div>
@@ -1094,13 +1117,13 @@ export default function AuditDetailPage() {
                         [f.id]: e.target.value,
                       })
                     }
-                    disabled={isLocked}
+                    disabled={isLocked || !canEvaluateEscalation(f)}
                     rows={4}
                     style={standardTextareaStyle}
                   />
                 </FormField>
 
-                <button type="button" onClick={() => saveEscalationJustification(f)} disabled={isLocked}>
+                <button type="button" onClick={() => saveEscalationJustification(f)} disabled={isLocked || !canEvaluateEscalation(f)}>
                   Save Escalation Justification
                 </button>
               </div>
