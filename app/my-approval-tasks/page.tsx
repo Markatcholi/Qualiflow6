@@ -172,6 +172,7 @@ export default function MyApprovalTasksPage() {
   };
 
   const isAuditClosureApprovalTask = (task: any) => String(task.entity_type || "").toLowerCase() === "audit" && String(task.task_type || "").toLowerCase() === "audit_closure_approval";
+  const isAuditClosureReworkTask = (task:any) => String(task.entity_type || "").toLowerCase() === "audit" && String(task.task_type || "").toLowerCase() === "audit_closure_rework";
   const isAuditFindingTask = (task:any) => String(task.entity_type || "").toLowerCase() === "audit_finding" && ["audit_finding_response","audit_finding_verification"].includes(String(task.task_type || "").toLowerCase());
   const getAuditReviewUrl = (task:any) => `/audits/${task.entity_id}`;
 
@@ -381,21 +382,9 @@ export default function MyApprovalTasksPage() {
       window.location.href = `/equipment/${task.entity_id}`;
       return;
     }
-    if (isAuditClosureApprovalTask(task)) {
-      const comment=approverCommentByTask[task.id] || "";
-      if(status==="rejected" && !comment.trim()) return alert("Rejection comment is required.");
-      if(!signatureEmail || signatureEmail.trim().toLowerCase()!==userEmail.trim().toLowerCase()) return alert("Electronic signature email does not match the logged-in user.");
-      if(!window.confirm(`Electronic Signature:\n\nI ${status==="approved"?"approve":"reject"} closure of this audit.`)) return;
-      const now=new Date().toISOString();
-      const {error:te}=await supabase.from("approval_tasks").update({status,approver_comment:comment,signature_meaning:`I ${status==="approved"?"approve":"reject"} closure of this audit.`,signed_by:userEmail,signed_at:now}).eq("id",task.id);
-      if(te) return alert(te.message);
-      const au=status==="approved"
-        ? {closure_approval_status:"approved",closure_decision_comment:comment,status:"closed",closed_at:now,closed_by:userEmail,signed_by:userEmail,signed_at:now,signature_meaning:"Audit closure approved through My Workspace.",signature_email_entered:userEmail,is_locked:true,locked_at:now,locked_by:userEmail}
-        : {closure_approval_status:"rejected",closure_decision_comment:comment,status:"execution_complete"};
-      const {error:ae}=await supabase.from("audits").update(au).eq("id",task.entity_id);
-      if(ae) return alert(ae.message);
-      await supabase.rpc("qualisphere_add_audit_log",{p_entity_type:"audit",p_entity_id:task.entity_id,p_action:`audit_closure_${status}`,p_details:`Audit closure ${status} by ${userEmail}. Comment: ${comment || "N/A"}`});
-      alert(`Audit closure ${status}.`); fetchTasks(); return;
+    if (isAuditClosureApprovalTask(task) || isAuditClosureReworkTask(task)) {
+      window.location.href = getAuditReviewUrl(task);
+      return;
     }
 
     if (isCapaApprovalTask(task)) {
@@ -588,7 +577,7 @@ export default function MyApprovalTasksPage() {
             const ncmrMrbApproval = isNcmrMrbApprovalTask(task);
             const managementReviewApproval = isManagementReviewApprovalTask(task);
             const changeControlApproval = isChangeControlApprovalTask(task);
-            const auditClosureApproval = isAuditClosureApprovalTask(task);
+            const auditClosureApproval = isAuditClosureApprovalTask(task) || isAuditClosureReworkTask(task);
             const auditFindingTask = isAuditFindingTask(task);
             const equipmentReleaseApproval = task.entity_type === "equipment" && task.task_type === "equipment_record_release";
             const centralizedApproval =
@@ -688,24 +677,7 @@ export default function MyApprovalTasksPage() {
                   ) : null}
                 </div>
 
-                {ownedAuditWork ? null : auditClosureApproval && !ownedCapaWork && task.status === "pending" ? (
-                  <>
-                    <div style={{ marginTop: "14px", marginBottom: "12px" }}>
-                      <label style={labelStyle}>Reviewer Comment</label>
-                      <textarea
-                        value={approverCommentByTask[task.id] ?? task.approver_comment ?? ""}
-                        onChange={(e) => updateApproverComment(task.id, e.target.value)}
-                        placeholder="Add closure approval comment. A comment is required if rejecting."
-                        rows={4}
-                        style={textareaStyle}
-                      />
-                    </div>
-                    <div style={buttonRowStyle}>
-                      <button onClick={() => signTask(task, "approved")}>Approve Audit Closure</button>
-                      <button onClick={() => signTask(task, "rejected")}>Reject Audit Closure</button>
-                    </div>
-                  </>
-                ) : capaImplementation ? (
+                {ownedAuditWork || auditClosureApproval ? null : capaImplementation ? (
                   task.status !== "pending" ? <CompletedTaskDetails task={task} /> : null
                 ) : !centralizedApproval && !ownedCapaWork ? (
                   <>
