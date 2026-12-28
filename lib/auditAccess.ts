@@ -26,3 +26,23 @@ export async function fetchEligibleAuditOwners(tenantId: string): Promise<string
   if (error) throw new Error(error.message);
   return (data || []).map((row: { email: string }) => row.email);
 }
+
+export function canRespondToAuditFinding(access: AuditFunctionalAccess, ownerEmail: string | null | undefined, actorEmail: string, status: string | null | undefined) {
+  const assigned = !!actorEmail.trim() && String(ownerEmail || "").trim().toLowerCase() === actorEmail.trim().toLowerCase();
+  return assigned && (!access.enforced ? status !== "closed" :
+    hasAuditPermission(access, "audit.respond") && ["open", "returned_for_action"].includes(String(status || "")));
+}
+
+export async function fetchEligibleAuditFindingOwners(tenantId: string, auditId: string): Promise<string[]> {
+  const { data, error } = await supabase.rpc("qualisphere_audit_eligible_finding_owners", { p_tenant_id: tenantId, p_audit_id: auditId });
+  if (error) throw new Error(error.message);
+  return (data || []).map((row: { email: string }) => row.email);
+}
+
+export async function submitAuditFindingResponse(tenantId: string, auditId: string, findingId: string, taskId: string | null, response: { auditee_response: string; correction: string; corrective_action: string }) {
+  const { error } = await supabase.rpc("qualisphere_submit_audit_finding_response", {
+    p_tenant_id: tenantId, p_audit_id: auditId, p_finding_id: findingId, p_task_id: taskId,
+    p_response: response.auditee_response, p_correction: response.correction, p_corrective_action: response.corrective_action || null,
+  });
+  if (error) throw new Error(error.message);
+}
