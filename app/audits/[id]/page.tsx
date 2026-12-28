@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
+import { canManageAudit, deniedAuditAccess, fetchAuditAccess, hasAuditPermission } from "../../../lib/auditAccess";
 import {
   StatusBadge,
   EmptyStateCard,
@@ -47,9 +48,13 @@ export default function AuditDetailPage() {
   const [planningSaveState,setPlanningSaveState]=useState("");
   const [executionSaveState,setExecutionSaveState]=useState("");
   const [pageLoaded,setPageLoaded]=useState(false);
+  const [access,setAccess]=useState(deniedAuditAccess);
+  const [accessMessage,setAccessMessage]=useState("");
+  const canManageRecord = !!audit && canManageAudit(access, audit.owner_email, currentUserEmail);
+  const canEditAudit = canManageRecord && !audit?.is_locked && audit?.status !== "closed" && audit?.closure_approval_status !== "pending";
 
   const uploadAuditFiles=async(files:FileList|null,kind:"execution"|"finding",findingId?:string)=>{
-    if(!files?.length||!audit||isLocked)return;
+    if(!files?.length||!audit||isLocked||(kind==="execution"&&!canEditAudit))return;
     setUploadMessage("Uploading evidence...");
     try{
       const row=kind==="execution"?audit:findings.find((x:any)=>x.id===findingId);
@@ -90,6 +95,16 @@ export default function AuditDetailPage() {
       return;
     }
 
+    try {
+      const verifiedAccess = await fetchAuditAccess(tenantId);
+      if (!hasAuditPermission(verifiedAccess, "audit.view")) throw new Error("You do not have permission to view audit records.");
+      setAccess(verifiedAccess);
+      setAccessMessage("");
+    } catch (e:any) {
+      setAccess(deniedAuditAccess); setAudit(null); setFindings([]);
+      setAccessMessage(e?.message || "Unable to verify Audit permissions.");
+      return;
+    }
     const auditRes = await supabase
       .from("audits")
       .select("*")
@@ -104,7 +119,7 @@ export default function AuditDetailPage() {
       .eq("tenant_id", tenantId)
       .order("created_at", { ascending: true });
 
-    if (auditRes.error) alert(auditRes.error.message);
+    if (auditRes.error || !auditRes.data) { setAudit(null); setFindings([]); setAccessMessage(auditRes.error?.message || "Audit record unavailable."); return; }
     if (findingsRes.error) alert(findingsRes.error.message);
 
     setAudit(auditRes.data);
@@ -162,7 +177,7 @@ export default function AuditDetailPage() {
   }, [id]);
 
   useEffect(()=>{
-    if(!pageLoaded||!audit||!planning||audit.is_locked||audit.closure_approval_status==="pending")return;
+    if(!pageLoaded||!audit||!planning||!canEditAudit)return;
     setPlanningSaveState("Saving…");
     const timer=window.setTimeout(async()=>{
       const {error}=await supabase.from("audits").update({
@@ -182,10 +197,10 @@ export default function AuditDetailPage() {
       setPlanningSaveState(error?`Save failed: ${error.message}`:"Saved");
     },800);
     return()=>window.clearTimeout(timer);
-  },[planning,pageLoaded]);
+  },[planning,pageLoaded,canEditAudit]);
 
   useEffect(()=>{
-    if(!pageLoaded||!audit||!execution||audit.is_locked||audit.closure_approval_status==="pending")return;
+    if(!pageLoaded||!audit||!execution||!canEditAudit)return;
     setExecutionSaveState("Saving…");
     const timer=window.setTimeout(async()=>{
       const {error}=await supabase.from("audits").update({
@@ -196,7 +211,7 @@ export default function AuditDetailPage() {
       setExecutionSaveState(error?`Save failed: ${error.message}`:"Saved");
     },800);
     return()=>window.clearTimeout(timer);
-  },[execution,pageLoaded]);
+  },[execution,pageLoaded,canEditAudit]);
 
   useEffect(()=>{
     if(typeof window==="undefined"||!id)return;
@@ -209,7 +224,7 @@ export default function AuditDetailPage() {
     window.localStorage.setItem(`qualisphere_audit_finding_draft_${id}`,JSON.stringify(newFinding));
   },[newFinding,id]);
 
-  if (!audit) return <main style={{ padding: 20 }}>Loading audit...</main>;
+  if (!audit) return <main style={{ padding: 20 }}>{accessMessage || "Loading audit..."}</main>;
 
   const isPendingClosureApproval = audit?.closure_approval_status === "pending";
   const isLocked = audit?.is_locked === true || isPendingClosureApproval;
@@ -225,7 +240,7 @@ export default function AuditDetailPage() {
   };
 
   const saveAuditPlanning = async () => {
-    if (isLocked) return alert("This audit is locked and cannot be edited.");
+    if (!canEditAudit) return alert("Assigned audit management permission is required, and submitted or closed audits cannot be edited.");
     if (!planning?.audit_title?.trim()) return setPlanningMessage("Audit Title is required.");
     if (!planning?.audit_scope?.trim()) return setPlanningMessage("Audit Scope is required.");
     if (!planning?.audit_objectives?.trim()) return setPlanningMessage("Audit Objectives are required.");
@@ -266,7 +281,7 @@ export default function AuditDetailPage() {
   };
 
   const saveAuditExecution = async () => {
-    if (isLocked) return alert("This audit is locked and cannot be edited.");
+    if (!canEditAudit) return alert("Assigned audit management permission is required, and submitted or closed audits cannot be edited.");
     if (!execution?.actual_start_date) return setExecutionMessage("Actual Start Date is required.");
     if (!execution?.execution_notes?.trim()) return setExecutionMessage("Audit Execution Notes are required.");
     if (execution?.actual_end_date && execution.actual_end_date < execution.actual_start_date) {
@@ -851,10 +866,10 @@ export default function AuditDetailPage() {
         {planning && (
           <>
             <FormField label="Audit Title">
-              <input value={planning.audit_title} onChange={(e) => setPlanning({...planning, audit_title:e.target.value})} disabled={isLocked} style={inputStyle} />
+              <input value={planning.audit_title} onChange={(e) => setPlanning({...planning, audit_title:e.target.value})} disabled={!canEditAudit} style={inputStyle} />
             </FormField>
             <FormField label="Audit Type">
-              <select value={planning.audit_type} onChange={(e) => setPlanning({...planning, audit_type:e.target.value})} disabled={isLocked} style={inputStyle}>
+              <select value={planning.audit_type} onChange={(e) => setPlanning({...planning, audit_type:e.target.value})} disabled={!canEditAudit} style={inputStyle}>
                 <option value="internal_audit">Internal Audit</option>
                 <option value="supplier_audit">Supplier Audit</option>
                 <option value="process_audit">Process Audit</option>
@@ -863,29 +878,29 @@ export default function AuditDetailPage() {
               </select>
             </FormField>
             <FormField label="Audit Objectives">
-              <textarea value={planning.audit_objectives} onChange={(e) => setPlanning({...planning, audit_objectives:e.target.value})} disabled={isLocked} rows={3} style={standardTextareaStyle} />
+              <textarea value={planning.audit_objectives} onChange={(e) => setPlanning({...planning, audit_objectives:e.target.value})} disabled={!canEditAudit} rows={3} style={standardTextareaStyle} />
             </FormField>
             <FormField label="Audit Scope">
-              <textarea value={planning.audit_scope} onChange={(e) => setPlanning({...planning, audit_scope:e.target.value})} disabled={isLocked} rows={3} style={standardTextareaStyle} />
+              <textarea value={planning.audit_scope} onChange={(e) => setPlanning({...planning, audit_scope:e.target.value})} disabled={!canEditAudit} rows={3} style={standardTextareaStyle} />
             </FormField>
             <FormField label="Audit Criteria / Requirements">
-              <textarea value={planning.audit_criteria} onChange={(e) => setPlanning({...planning, audit_criteria:e.target.value})} disabled={isLocked} rows={3} style={standardTextareaStyle} />
+              <textarea value={planning.audit_criteria} onChange={(e) => setPlanning({...planning, audit_criteria:e.target.value})} disabled={!canEditAudit} rows={3} style={standardTextareaStyle} />
             </FormField>
             <div style={twoColumnStyle}>
               <FormField label="Lead Auditor">
-                <input value={planning.lead_auditor} onChange={(e) => setPlanning({...planning, lead_auditor:e.target.value})} disabled={isLocked} style={inputStyle} />
+                <input value={planning.lead_auditor} onChange={(e) => setPlanning({...planning, lead_auditor:e.target.value})} disabled={!canEditAudit || access.enforced} style={inputStyle} />
               </FormField>
               <FormField label="Audit Team">
-                <input value={planning.audit_team} onChange={(e) => setPlanning({...planning, audit_team:e.target.value})} disabled={isLocked} placeholder="Names or functions" style={inputStyle} />
+                <input value={planning.audit_team} onChange={(e) => setPlanning({...planning, audit_team:e.target.value})} disabled={!canEditAudit} placeholder="Names or functions" style={inputStyle} />
               </FormField>
               <FormField label="Planned Start Date">
-                <input type="date" value={planning.scheduled_start_date} onChange={(e) => setPlanning({...planning, scheduled_start_date:e.target.value})} disabled={isLocked} style={inputStyle} />
+                <input type="date" value={planning.scheduled_start_date} onChange={(e) => setPlanning({...planning, scheduled_start_date:e.target.value})} disabled={!canEditAudit} style={inputStyle} />
               </FormField>
               <FormField label="Planned End Date">
-                <input type="date" value={planning.scheduled_end_date} onChange={(e) => setPlanning({...planning, scheduled_end_date:e.target.value})} disabled={isLocked} style={inputStyle} />
+                <input type="date" value={planning.scheduled_end_date} onChange={(e) => setPlanning({...planning, scheduled_end_date:e.target.value})} disabled={!canEditAudit} style={inputStyle} />
               </FormField>
             </div>
-            {!isLocked && <button type="button" onClick={saveAuditPlanning} style={primaryButtonStyle}>Save Audit Planning</button>}
+            {canEditAudit && <button type="button" onClick={saveAuditPlanning} style={primaryButtonStyle}>Save Audit Planning</button>}
             <p style={{fontSize:13,color:planningSaveState.startsWith("Save failed")?"#b91c1c":"#475569"}}>{planningSaveState}</p>{planningMessage && <p style={{fontWeight:600}}>{planningMessage}</p>}
           </>
         )}
@@ -900,24 +915,24 @@ export default function AuditDetailPage() {
           <>
             <div style={twoColumnStyle}>
               <FormField label="Actual Start Date">
-                <input type="date" value={execution.actual_start_date} onChange={(e) => setExecution({...execution, actual_start_date:e.target.value})} disabled={isLocked} style={inputStyle} />
+                <input type="date" value={execution.actual_start_date} onChange={(e) => setExecution({...execution, actual_start_date:e.target.value})} disabled={!canEditAudit} style={inputStyle} />
               </FormField>
               <FormField label="Actual End Date">
-                <input type="date" value={execution.actual_end_date} onChange={(e) => setExecution({...execution, actual_end_date:e.target.value})} disabled={isLocked} style={inputStyle} />
+                <input type="date" value={execution.actual_end_date} onChange={(e) => setExecution({...execution, actual_end_date:e.target.value})} disabled={!canEditAudit} style={inputStyle} />
               </FormField>
             </div>
             <FormField label="Audit Execution Notes / Evidence Reviewed">
               <textarea
                 value={execution.execution_notes}
                 onChange={(e) => setExecution({...execution, execution_notes:e.target.value})}
-                disabled={isLocked}
+                disabled={!canEditAudit}
                 rows={7}
                 placeholder="Document activities performed, areas/processes assessed, records sampled, interviews conducted, and objective evidence reviewed."
                 style={standardTextareaStyle}
               />
             </FormField>
-            <div style={{marginBottom:14}}><strong>Audit Execution Evidence Attachments</strong>{attachmentList(audit.execution_attachments)}{!isLocked&&<input type="file" multiple onChange={e=>void uploadAuditFiles(e.target.files,"execution")}/>}</div>
-            {!isLocked && <button type="button" onClick={saveAuditExecution} style={primaryButtonStyle}>Save Audit Execution</button>}
+            <div style={{marginBottom:14}}><strong>Audit Execution Evidence Attachments</strong>{attachmentList(audit.execution_attachments)}{canEditAudit&&<input type="file" multiple onChange={e=>void uploadAuditFiles(e.target.files,"execution")}/>}</div>
+            {canEditAudit && <button type="button" onClick={saveAuditExecution} style={primaryButtonStyle}>Save Audit Execution</button>}
             <p style={{fontSize:13,color:executionSaveState.startsWith("Save failed")?"#b91c1c":"#475569"}}>{executionSaveState}</p>{executionMessage && <p style={{fontWeight:600}}>{executionMessage}</p>}
           </>
         )}
