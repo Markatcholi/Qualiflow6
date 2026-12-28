@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
+import { canManageAudit, deniedAuditAccess, fetchAuditAccess, fetchEligibleAuditOwners, hasAuditPermission } from "../../lib/auditAccess";
 
 type Audit = {
   id: string;
@@ -11,6 +12,9 @@ type Audit = {
   audit_type: string | null;
   audit_scope: string | null;
   auditor: string | null;
+  owner_email: string | null;
+  is_locked: boolean | null;
+  closure_approval_status: string | null;
   audit_date: string | null;
   status: string | null;
   created_at: string | null;
@@ -34,6 +38,9 @@ type AuditFinding = {
 export default function AuditsPage() {
   const [audits, setAudits] = useState<Audit[]>([]);
   const [activeTenantId, setActiveTenantId] = useState("");
+  const [access, setAccess] = useState(deniedAuditAccess);
+  const [currentUserEmail, setCurrentUserEmail] = useState("");
+  const [accessMessage, setAccessMessage] = useState("Checking Audit access...");
   const [findings, setFindings] = useState<AuditFinding[]>([]);
 
   const [auditTitle, setAuditTitle] = useState("");
@@ -57,9 +64,26 @@ export default function AuditsPage() {
   const fetchData = async () => {
     const tenantId = resolveActiveTenantId();
     setActiveTenantId(tenantId);
+    setAccess(deniedAuditAccess);
+    setAuditUsers([]);
     if (!tenantId) {
       setAudits([]);
       setFindings([]);
+      setAccessMessage("Select a Company Account.");
+      return;
+    }
+
+    let verifiedAccess;
+    try {
+      verifiedAccess = await fetchAuditAccess(tenantId);
+      const { data: userData } = await supabase.auth.getUser();
+      setCurrentUserEmail(String(userData?.user?.email || "").trim().toLowerCase());
+      if (!hasAuditPermission(verifiedAccess, "audit.view")) throw new Error("You do not have permission to view audit records.");
+      setAccess(verifiedAccess);
+      setAccessMessage("");
+    } catch (e: any) {
+      setAudits([]); setFindings([]);
+      setAccessMessage(e?.message || "Unable to verify Audit permissions.");
       return;
     }
 
@@ -88,6 +112,13 @@ export default function AuditsPage() {
     setAudits((auditRes.data as Audit[]) || []);
     setFindings((findingRes.data as AuditFinding[]) || []);
 
+    if (verifiedAccess.enforced) {
+      if (hasAuditPermission(verifiedAccess, "audit.create")) {
+        try { setAuditUsers(await fetchEligibleAuditOwners(tenantId)); }
+        catch (e: any) { alert(e?.message || "Unable to load eligible Audit Owners."); }
+      }
+      return;
+    }
     const membershipRes = await supabase
       .from("tenant_memberships")
       .select("user_email")
@@ -118,6 +149,7 @@ export default function AuditsPage() {
   const createAudit = async () => {
     const tenantId = resolveActiveTenantId();
     if (!tenantId) return alert("Select a Company Account before creating an audit.");
+    if (tenantId !== activeTenantId || !hasAuditPermission(access, "audit.create")) return alert("Audit initiation permission is required.");
     if (!auditTitle) {
       alert("Audit title is required.");
       return;
@@ -126,6 +158,7 @@ export default function AuditsPage() {
     if (!auditObjectives.trim()) { alert("Audit objectives are required."); return; }
     const ownerEmail = String(auditor || "").trim().toLowerCase();
     if (!ownerEmail) return alert("Audit Owner / Lead Auditor is required.");
+    if (access.enforced && !auditUsers.includes(ownerEmail)) return alert("Select an eligible Audit Owner / Lead Auditor.");
 
     const { data, error } = await supabase
       .from("audits")
@@ -168,6 +201,7 @@ export default function AuditsPage() {
   };
 
   const updateAuditStatus = async (audit: Audit, status: string) => {
+    if (access.enforced && (!canManageAudit(access, audit.owner_email, currentUserEmail) || audit.is_locked || audit.status === "closed" || audit.closure_approval_status === "pending")) return alert("This audit cannot be edited.");
     const { error } = await supabase
       .from("audits")
       .update({
@@ -198,6 +232,7 @@ export default function AuditsPage() {
   };
 
   const closeFinding = async (finding: AuditFinding) => {
+    if (access.enforced) return alert("Verify the finding through the assigned Audit Workflow task.");
     const { error } = await supabase
       .from("audit_findings")
       .update({
@@ -325,7 +360,8 @@ export default function AuditsPage() {
         </div>
       </div>
 
-      <section style={sectionStyle}>
+      {accessMessage && <p role="status">{accessMessage}</p>}
+      {hasAuditPermission(access, "audit.create") && <section style={sectionStyle}>
         <h2>Create Audit</h2>
 
         <div style={rowStyle}>
@@ -400,7 +436,7 @@ export default function AuditsPage() {
         </div>
 
         <button onClick={createAudit}>Create Audit</button>
-      </section>
+      </section>}
 
       <section style={sectionStyle}>
         <h2>Existing Audits</h2>
@@ -555,7 +591,7 @@ export default function AuditsPage() {
                       {audit.status === "closed" ? "View Workflow" : "Open Workflow"}
                     </a>
 
-                    {audit.status !== "closed" ? (
+                    {audit.status !== "closed" && (!access.enforced || (canManageAudit(access, audit.owner_email, currentUserEmail) && !audit.is_locked && audit.closure_approval_status !== "pending")) ? (
                       <button
                         onClick={() => updateAuditStatus(audit, "in_progress")}
                       >
@@ -633,7 +669,7 @@ export default function AuditsPage() {
                                 <a href={`/capa/${finding.capa_id}`}>Open CAPA</a>
                               ) : null}
 
-                              {finding.finding_status !== "closed" ? (
+                              {!access.enforced && finding.finding_status !== "closed" ? (
                                 <button onClick={() => closeFinding(finding)}>
                                   Close Finding
                                 </button>
