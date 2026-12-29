@@ -201,7 +201,7 @@ export default function AuditsPage() {
   };
 
   const updateAuditStatus = async (audit: Audit, status: string) => {
-    if (access.enforced && (!canManageAudit(access, audit.owner_email, currentUserEmail) || audit.is_locked || audit.status === "closed" || audit.closure_approval_status === "pending")) return alert("This audit cannot be edited.");
+    if (audit.is_locked || audit.status === "cancelled" || (access.enforced && (!canManageAudit(access, audit.owner_email, currentUserEmail) || audit.status === "closed" || audit.closure_approval_status === "pending"))) return alert("This audit cannot be edited.");
     const { error } = await supabase
       .from("audits")
       .update({
@@ -283,7 +283,7 @@ export default function AuditsPage() {
       internal_audit:"Internal Audit", supplier_audit:"Supplier Audit",
       process_audit:"Process Audit", qms_audit:"QMS Audit",
       regulatory_audit:"Regulatory Audit", in_progress:"In Progress",
-      open:"Open", closed:"Closed", planned:"Planned",
+      open:"Open", closed:"Closed", planned:"Planned", cancelled:"Cancelled",
       execution_complete:"Execution Complete"
     };
     return labels[v] || v.replace(/_/g," ").replace(/\b\w/g,(m)=>m.toUpperCase());
@@ -304,6 +304,7 @@ export default function AuditsPage() {
 
   const auditStatusColor = (status: string | null) => {
     if (status === "closed") return "#16a34a";
+    if (status === "cancelled") return "#6b7280";
     if (status === "in_progress") return "#f59e0b";
     return "#2563eb";
   };
@@ -468,6 +469,7 @@ export default function AuditsPage() {
             <option value="open">Open</option>
             <option value="in_progress">In Progress</option>
             <option value="closed">Closed</option>
+            <option value="cancelled">Cancelled</option>
           </select>
 
           <select
@@ -588,10 +590,10 @@ export default function AuditsPage() {
                         display: "inline-block",
                       }}
                     >
-                      {audit.status === "closed" ? "View Workflow" : "Open Workflow"}
+                      {audit.status === "closed" || audit.is_locked ? "View Workflow" : "Open Workflow"}
                     </a>
 
-                    {audit.status !== "closed" && (!access.enforced || (canManageAudit(access, audit.owner_email, currentUserEmail) && !audit.is_locked && audit.closure_approval_status !== "pending")) ? (
+                    {audit.status !== "closed" && audit.status !== "cancelled" && !audit.is_locked && (!access.enforced || (canManageAudit(access, audit.owner_email, currentUserEmail) && !audit.is_locked && audit.closure_approval_status !== "pending")) ? (
                       <button
                         onClick={() => updateAuditStatus(audit, "in_progress")}
                       >
