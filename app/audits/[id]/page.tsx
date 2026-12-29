@@ -913,7 +913,7 @@ export default function AuditDetailPage() {
             fontWeight: 600,
           }}
         >
-          🔒 This record is locked after electronic signature and cannot be edited.
+          🔒 {audit.status === "cancelled" ? "This legacy test audit was retired and is read-only." : "This record is locked after electronic signature and cannot be edited."}
           <br />
           <span style={{ fontWeight: 400 }}>
             Locked At: {audit.locked_at || "N/A"} | Locked By: {audit.locked_by || "N/A"}
