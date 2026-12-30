@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "../../../../../../lib/supabaseClient";
-import { canRespondToAuditFinding, decideAuditFindingVerification, deniedAuditAccess, fetchAuditAccess, hasAuditPermission, submitAuditFindingResponse } from "../../../../../../lib/auditAccess";
+import { canRespondToAuditFinding, decideAuditFindingVerification, deniedAuditAccess, deniedAuditEscalation, fetchAuditEscalationOptions, createAuditFindingEscalation, fetchAuditAccess, hasAuditPermission, submitAuditFindingResponse } from "../../../../../../lib/auditAccess";
 
 export default function AuditFindingTaskPage() {
   const params = useParams<{ id: string; findingId: string }>();
@@ -18,6 +18,10 @@ export default function AuditFindingTaskPage() {
   const [message,setMessage]=useState("");
   const [verificationNotes,setVerificationNotes]=useState("");
   const [escalationJustification,setEscalationJustification]=useState("");
+  const [escalationOptions,setEscalationOptions]=useState(deniedAuditEscalation);
+  const [capaOwner,setCapaOwner]=useState("");
+  const [escalationBusy,setEscalationBusy]=useState(false);
+  const [submitting,setSubmitting]=useState(false);
   const [uploading,setUploading]=useState(false);
   const [responseSaveState,setResponseSaveState]=useState("");
   const [verificationSaveState,setVerificationSaveState]=useState("");
@@ -25,7 +29,7 @@ export default function AuditFindingTaskPage() {
   const [access,setAccess]=useState(deniedAuditAccess);
   const unlocked=!!audit && (!access.enforced || (!audit.is_locked && audit.status!=="closed" && audit.closure_approval_status!=="pending"));
   const canRespond=unlocked && task?.task_type==="audit_finding_response" && task?.status==="pending" &&
-    (!access.enforced || (String(task.assigned_to_email||"").trim().toLowerCase()===email && canRespondToAuditFinding(access,finding?.finding_owner,email,finding?.finding_status)));
+    String(task.assigned_to_email||"").trim().toLowerCase()===email && canRespondToAuditFinding(access,finding?.finding_owner,email,finding?.finding_status) && ["open","returned_for_action"].includes(finding?.finding_status) && Number(task.audit_response_cycle||1)===Number(finding?.response_cycle||1);
   const canVerify=unlocked && task?.task_type==="audit_finding_verification" && task?.status==="pending" &&
     (!access.enforced || (hasAuditPermission(access,"audit.verify") && String(audit?.lead_auditor_email||"").trim().toLowerCase()===email && String(task.assigned_to_email||"").trim().toLowerCase()===email && finding?.finding_status==="response_submitted"));
 
@@ -78,6 +82,11 @@ export default function AuditFindingTaskPage() {
     const {data:a,error:ae}=await supabase.from("audits").select("id,audit_number,audit_title,audit_type,audit_scope,audit_criteria,lead_auditor,lead_auditor_email,tenant_id,status,is_locked,closure_approval_status").eq("id",params.id).eq("tenant_id",f.tenant_id).maybeSingle();
     if(ae||!a){setAudit(null);return setMessage("Audit record is not available.");}
     setAudit(a);setLoaded(true);
+    setEscalationOptions(deniedAuditEscalation);
+    if(verifiedAccess.enforced && t.task_type==="audit_finding_response" && t.status==="pending" && canRespondToAuditFinding(verifiedAccess,f.finding_owner,current,f.finding_status)){
+      try {setEscalationOptions(await fetchAuditEscalationOptions(tenantId,a.id));}
+      catch(e:any){setMessage(e?.message||"Unable to load escalation permissions.");}
+    }
   };
   useEffect(()=>{void load();},[params.id,params.findingId,taskId]);
 
@@ -110,10 +119,16 @@ export default function AuditFindingTaskPage() {
   },[verificationNotes,loaded,canVerify]);
 
   const submit=async()=>{
-    if(!canRespond) return setMessage("Assigned pending Finding Owner response permission is required.");
+    if(!canRespond || submitting || uploading || escalationBusy) return setMessage("Assigned pending Finding Owner response permission is required.");
     if(task.task_type!=="audit_finding_response") return setMessage("This task is not a Finding Response assignment.");
     if(!response.auditee_response.trim()||!response.correction.trim()) return setMessage("Auditee Response and Correction / Immediate Action are required.");
     if(finding.finding_severity!=="observation"&&!response.corrective_action.trim()) return setMessage("Corrective Action is required for Minor and Major Findings.");
+    if(finding.finding_severity==="major" && !finding.linked_capa_id && !finding.linked_scar_id && !escalationJustification.trim()) return setMessage("Complete the major-finding escalation evaluation before submitting the response.");
+    setSubmitting(true);
+    try {
+    if(escalationJustification.trim()!==String(finding.escalation_justification||"").trim()){
+      if(!await saveEscalationJustification()) return;
+    }
     if(access.enforced){
       try {await submitAuditFindingResponse(finding.tenant_id,audit.id,finding.id,task.id,response);setMessage("Response submitted for Lead Auditor verification.");await load();}
       catch(e:any){setMessage(e?.message||"Response submission failed.");}
@@ -121,7 +136,7 @@ export default function AuditFindingTaskPage() {
     }
     const now=new Date().toISOString();
     const cycle=Number(finding.response_cycle||1);
-    const snapshot={cycle,auditee_response:response.auditee_response.trim(),correction:response.correction.trim(),corrective_action:response.corrective_action.trim()||null,response_attachments:Array.isArray(finding.response_attachments)?finding.response_attachments:[],submitted_by:email,submitted_at:now};
+    const snapshot={cycle,auditee_response:response.auditee_response.trim(),correction:response.correction.trim(),corrective_action:response.corrective_action.trim()||null,response_attachments:Array.isArray(finding.response_attachments)?finding.response_attachments:[],escalation_justification:escalationJustification.trim()||null,linked_capa_id:finding.linked_capa_id||null,linked_scar_id:finding.linked_scar_id||null,submitted_by:email,submitted_at:now};
     const {error}=await supabase.from("audit_findings").update({auditee_response:response.auditee_response.trim(),correction:response.correction.trim(),corrective_action:response.corrective_action.trim()||null,finding_status:"response_submitted"}).eq("id",finding.id).eq("tenant_id",finding.tenant_id);
     if(error)return setMessage(error.message);
     await supabase.from("approval_tasks").update({status:"completed",completed_by:email,completed_at:now,completion_comment:"Finding response submitted for Lead Auditor verification.",audit_response_snapshot:snapshot,audit_response_cycle:cycle}).eq("id",task.id).eq("assigned_to_email",email);
@@ -133,15 +148,31 @@ export default function AuditFindingTaskPage() {
     setTask((current:any)=>current?{...current,status:"completed",audit_response_snapshot:snapshot,audit_response_cycle:cycle}:current);
     setFinding((current:any)=>current?{...current,auditee_response:response.auditee_response.trim(),correction:response.correction.trim(),corrective_action:response.corrective_action.trim()||null,finding_status:"response_submitted"}:current);
     setMessage("Response submitted for Lead Auditor verification.");
+    } finally {setSubmitting(false);}
   };
 
   const saveEscalationJustification=async()=>{
-    if(!canVerify) return setMessage("Only the authorized assigned pending Lead Auditor response verification task can update escalation evaluation.");
-    const {error}=await supabase.from("audit_findings").update({escalation_justification:escalationJustification.trim()||null}).eq("id",finding.id).eq("tenant_id",finding.tenant_id);
-    if(error)return setMessage(error.message);
-    await supabase.rpc("qualisphere_add_audit_log",{p_entity_type:"audit_finding",p_entity_id:finding.id,p_action:"audit_finding_escalation_evaluation_updated",p_details:`Escalation evaluation updated by assigned Lead Auditor ${email}.`});
-    setFinding((current:any)=>current?{...current,escalation_justification:escalationJustification.trim()||null}:current);
+    if(!canRespond){setMessage("Only the assigned Finding Owner can update escalation evaluation.");return false;}
+    const justification=escalationJustification.trim()||null;
+    const {error}=await supabase.from("audit_findings").update({escalation_justification:justification,
+      ...(!finding.linked_scar_id?{scar_evaluation_outcome:justification?"not_opened_with_justification":null}:{}),
+      ...(!finding.linked_capa_id?{capa_evaluation_outcome:justification?"not_opened_with_justification":null}:{})
+    }).eq("id",finding.id).eq("tenant_id",finding.tenant_id);
+    if(error){setMessage(error.message);return false;}
+    await supabase.rpc("qualisphere_add_audit_log",{p_entity_type:"audit_finding",p_entity_id:finding.id,p_action:"audit_finding_escalation_evaluation_updated",p_details:`Escalation evaluation updated by assigned Finding Owner ${email}.`});
+    setFinding((current:any)=>current?{...current,escalation_justification:justification}:current);
     setMessage("Escalation evaluation saved.");
+    return true;
+  };
+  const createEscalation=async(kind:"capa"|"scar")=>{
+    if(!canRespond || escalationBusy || submitting || !access.enforced || !(kind==="capa"?escalationOptions.capa_allowed && escalationOptions.capa_owners.includes(capaOwner):escalationOptions.scar_allowed))return;
+    if(!window.confirm(`Create a linked ${kind.toUpperCase()} from this finding?`))return;
+    setEscalationBusy(true);
+    try {
+      const child=await createAuditFindingEscalation(finding.tenant_id,audit.id,finding.id,kind,kind==="capa"?capaOwner:null);
+      setFinding((current:any)=>({...current,[kind==="capa"?"linked_capa_id":"linked_scar_id"]:child}));
+      setMessage(`Linked ${kind.toUpperCase()} created.`);
+    }catch(e:any){setMessage(e?.message||"Linked escalation creation failed.");}finally{setEscalationBusy(false);}
   };
 
   const verify=async(decision:"accept"|"return")=>{
@@ -149,7 +180,7 @@ export default function AuditFindingTaskPage() {
     if(finding.finding_status!=="response_submitted") return setMessage("A submitted Finding Response is required before response verification.");
     const notes=verificationNotes.trim(); if(!notes)return setMessage("Verification Notes are required.");
     const escalationComplete=!!finding.linked_scar_id||!!finding.linked_capa_id||!!String(finding.escalation_justification||"").trim();
-    if(finding.finding_severity==="major"&&!escalationComplete)return setMessage("Major Finding requires linked CAPA/SCAR or a saved risk-based justification before response verification.");
+    if(decision==="accept"&&finding.finding_severity==="major"&&!escalationComplete)return setMessage("Major Finding requires linked CAPA/SCAR or a saved risk-based justification before response verification.");
     if(access.enforced){
       try {await decideAuditFindingVerification(finding.tenant_id,audit.id,finding.id,task.id,decision,notes);setMessage(decision==="accept"?"Finding response verified and finding closed.":"Finding returned to the Finding Owner for additional action.");await load();}
       catch(e:any){setMessage(e?.message||"Finding verification failed.");}
@@ -184,6 +215,17 @@ export default function AuditFindingTaskPage() {
   if(!task||!finding||!audit)return <main style={page}><h1>Audit Finding Task</h1><p>{message||"Loading assigned finding..."}</p></main>;
   const responseTask=task.task_type==="audit_finding_response";
   const priorSnapshot=task.audit_response_snapshot||null;
+  const showEscalation=canRespond?finding:(priorSnapshot && Object.prototype.hasOwnProperty.call(priorSnapshot,"escalation_justification")?priorSnapshot:finding);
+  const escalationSection=<section style={card}><h2>Escalation Evaluation</h2>
+    <p><b>Linked SCAR:</b> {showEscalation.linked_scar_id||"Not opened"}</p>
+    <p><b>Linked CAPA:</b> {showEscalation.linked_capa_id||"Not opened"}</p>
+    {canRespond?<>{access.enforced?<div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+      {!finding.linked_scar_id&&escalationOptions.scar_allowed&&<button disabled={escalationBusy||submitting} onClick={()=>void createEscalation("scar")}>Create Linked SCAR</button>}
+      {!finding.linked_capa_id&&escalationOptions.capa_allowed&&<><label>CAPA Owner <select value={capaOwner} onChange={e=>setCapaOwner(e.target.value)}><option value="">Select CAPA Owner</option>{escalationOptions.capa_owners.map(owner=><option key={owner} value={owner}>{owner}</option>)}</select></label><button disabled={escalationBusy||submitting||!capaOwner} onClick={()=>void createEscalation("capa")}>Create Linked CAPA</button></>}
+    </div>:<p><Link href={`/audits/${audit.id}`}>Open Audit to create a linked CAPA or SCAR</Link></p>}
+    <label>Risk-Based Justification if SCAR/CAPA is Not Opened</label><textarea style={field} rows={4} disabled={submitting||escalationBusy} value={escalationJustification} onChange={e=>setEscalationJustification(e.target.value)}/>
+    {finding.finding_severity==="major"&&<p>Major findings require a linked CAPA/SCAR or risk-based justification before submission.</p>}</>:<p><b>Risk-Based Justification:</b> {showEscalation.escalation_justification||"N/A"}</p>}
+  </section>;
   return <main style={page}>
     <Link href="/workspace">← Back to My Workspace</Link>
     <h1>Audit Finding Task</h1>
@@ -194,7 +236,7 @@ export default function AuditFindingTaskPage() {
       {Array.isArray(finding.response_attachments)&&finding.response_attachments.length>0?<div style={instructionBox}>{finding.response_attachments.map((a:any,i:number)=><div key={i}><button type="button" onClick={()=>openAttachment(a)}>{a.file_name||"Open attachment"}</button></div>)}</div>:<p>No response evidence attached.</p>}
       {canRespond&&<input type="file" multiple disabled={uploading} onChange={e=>void uploadResponseEvidence(e.target.files)}/>}
       {uploading&&<p>Uploading evidence...</p>}<p style={{fontSize:13,color:responseSaveState.startsWith("Save failed")?"#b91c1c":"#475569"}}>{responseSaveState}</p>
-      {canRespond?<button onClick={submit} style={button}>Submit Response for Verification</button>:<p><b>Status:</b> {task.status}</p>}</section></>:<><section style={card}><h2>Submitted Finding Response</h2><p><b>Auditee Response:</b> {finding.auditee_response||"N/A"}</p><p><b>Correction / Immediate Action:</b> {finding.correction||"N/A"}</p><p><b>Corrective Action:</b> {finding.corrective_action||"N/A"}</p><p><b>Response / Corrective Action Evidence:</b></p>{Array.isArray(finding.response_attachments)&&finding.response_attachments.length>0?finding.response_attachments.map((a:any,i:number)=><div key={i}><button type="button" onClick={()=>openAttachment(a)}>{a.file_name||"Open attachment"}</button></div>):<p>N/A</p>}</section><section style={card}><h2>Escalation Evaluation</h2><p><b>Linked SCAR:</b> {finding.linked_scar_id||"Not opened"}</p><p><b>Linked CAPA:</b> {finding.linked_capa_id||"Not opened"}</p><label>Risk-Based Justification if SCAR/CAPA is Not Opened</label><textarea style={field} rows={4} disabled={!canVerify} value={escalationJustification} onChange={e=>setEscalationJustification(e.target.value)}/>{canVerify&&<button onClick={saveEscalationJustification}>Save Escalation Justification</button>}<p style={{fontSize:13,color:"#475569"}}>Major Findings require linked CAPA/SCAR or saved risk-based justification before response verification. CAPA/SCAR initiation remains available from the owned Audit workflow.</p></section><section style={card}><h2>Response Verification</h2>{task.task_type==="audit_finding_verification"&&task.task_instructions?.includes("Response Verification Notes:")&&<><p><b>Previous Response Verification / Return Reason:</b></p><div style={instructionBox}>{task.task_instructions.split("Response Verification Notes:").slice(1).join("Response Verification Notes:").trim()}</div></>}<label>Verification Notes</label><textarea style={field} rows={4} disabled={!canVerify} value={verificationNotes} onChange={e=>setVerificationNotes(e.target.value)}/><p style={{fontSize:13,color:verificationSaveState.startsWith("Save failed")?"#b91c1c":"#475569"}}>{verificationSaveState}</p>{canVerify?<div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button onClick={()=>verify("accept")} style={button}>Accept & Close Finding</button><button onClick={()=>verify("return")}>Return for Additional Action</button></div>:<p><b>Status:</b> {task.status}</p>}</section></>}
+      </section>{escalationSection}{canRespond?<button onClick={submit} disabled={submitting||uploading||escalationBusy} style={{...button,marginTop:16}}>Submit Response for Verification</button>:<p><b>Status:</b> {task.status}</p>}</>:<><section style={card}><h2>Submitted Finding Response</h2><p><b>Auditee Response:</b> {finding.auditee_response||"N/A"}</p><p><b>Correction / Immediate Action:</b> {finding.correction||"N/A"}</p><p><b>Corrective Action:</b> {finding.corrective_action||"N/A"}</p><p><b>Response / Corrective Action Evidence:</b></p>{Array.isArray(finding.response_attachments)&&finding.response_attachments.length>0?finding.response_attachments.map((a:any,i:number)=><div key={i}><button type="button" onClick={()=>openAttachment(a)}>{a.file_name||"Open attachment"}</button></div>):<p>N/A</p>}</section>{escalationSection}<section style={card}><h2>Response Verification</h2>{task.task_type==="audit_finding_verification"&&task.task_instructions?.includes("Response Verification Notes:")&&<><p><b>Previous Response Verification / Return Reason:</b></p><div style={instructionBox}>{task.task_instructions.split("Response Verification Notes:").slice(1).join("Response Verification Notes:").trim()}</div></>}<label>Verification Notes</label><textarea style={field} rows={4} disabled={!canVerify} value={verificationNotes} onChange={e=>setVerificationNotes(e.target.value)}/><p style={{fontSize:13,color:verificationSaveState.startsWith("Save failed")?"#b91c1c":"#475569"}}>{verificationSaveState}</p>{canVerify?<div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button onClick={()=>verify("accept")} style={button}>Accept & Close Finding</button><button onClick={()=>verify("return")}>Return for Additional Action</button></div>:<p><b>Status:</b> {task.status}</p>}</section></>}
     {message&&<p><b>{message}</b></p>}
   </main>;
 }
