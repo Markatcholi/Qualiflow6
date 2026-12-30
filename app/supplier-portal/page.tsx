@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import SupplierPlan from "./SupplierPlan";
 
 type SupplierRecord = {
   scar_number: string | null; company_name: string; supplier_name: string | null;
@@ -69,6 +70,7 @@ export default function SupplierPortalPage() {
       {record.implementation_due_date&&<p><strong>Implementation Due:</strong> {record.implementation_due_date}</p>}
       <h3>Supplier Issue</h3><p style={{whiteSpace:"pre-wrap"}}>{record.description||"—"}</p>
     </section>}
+    {record&&<SupplierPlan key={record.scar_number+"|"+record.recipient_email} recipientEmail={record.recipient_email} onRefresh={load}/>}
     {busy&&!invite&&!record&&<p>Loading…</p>}
     {message&&<p role="status">{message}</p>}
   </main>;

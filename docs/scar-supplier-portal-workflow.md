@@ -44,3 +44,9 @@ Email notifications use existing server-side Resend infrastructure, after databa
 - Validate legacy records and pending tasks without rewriting previously signed evidence.
 - Test direct/API access, tenant boundaries, revoked/expired/replayed tokens, unauthorized files, wrong recipients, return cycles, immutable history, email retries, assignment validation, and closure gating.
 - Confirm new-company inheritance and existing-company rollout readiness before activating.
+
+## Phase 3 deployment notes
+
+Phase 3 introduces the supplier plan form, save-draft and signed submission, immutable phase/cycle history, owner/coordinator accept or return, and implementation deadline from the accepted plan. The supplier signs using the authenticated recipient email, typed name and explicit submission attestation; server records timestamp and signature meaning. This is the submission attestation, not a claim that final electronic-signature validation is complete. Returned plans create a new cycle. Prior submissions stay read-only; confidential internal notes are returned only through the employee-authorized RPC. A recipient replacement does not transfer the old grant's draft or submission history.
+
+Apply `docs/staged/scar-portal-plan.sql` after Phase 3 is merged and the Phase 2 SQL is applied. Retain the activation hold: no tenant or supplier is enabled by this migration. Private attachment handling for both the plan and implementation phases is scheduled with Phase 4, and no external access is permitted before that work and full security verification. Phase 6 owns employee workspace tasks, reminders/notifications, legacy status enforcement and activation. No existing SCAR or supplier record is changed by this migration.

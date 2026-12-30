@@ -1,5 +1,6 @@
 "use client";
 import { useEffect,useState } from "react";
+import ScarPortalPlanReview from "./ScarPortalPlanReview";
 import { supabase } from "../../../../lib/supabaseClient";
 import { fetchScarAccess, hasScarPermission, deniedScarAccess } from "../../../../lib/scarAccess";
 
@@ -29,7 +30,7 @@ export default function ScarPortalIssuance({scar}:{scar:any}){
       if(error||!data){setMessage("Unable to load SCAR portal state.");return;}
       setState(data);
       setOwner(data.owner_email||"");
-      setEmail(data.recipient_email||"");
+      setEmail(data.recipient_email||scar.assigned_supplier_contact||"");
       setName(data.recipient_name||"");
       setDue(data.plan_due_date||scar.response_due_date||"");
       setReady(true);
@@ -79,6 +80,9 @@ export default function ScarPortalIssuance({scar}:{scar:any}){
       <label>Plan Response Due Date<input type="date" value={due} disabled={!!state?.issued_at} onChange={e=>setDue(e.target.value)} style={field}/></label>
       <button disabled={busy||!email.trim()||!due} onClick={issue} style={{justifySelf:"start",background:"#2563eb",color:"white",padding:"8px 14px",border:0,borderRadius:6}}>{state?.issued_at?(state.recipient_email!==email.trim().toLowerCase()?"Reassign & Send Invitation":"Resend Invitation"):"Issue SCAR"}</button>
     </div>:state?.recipient_email&&<p><strong>Supplier Contact Email:</strong> {state.recipient_email}</p>}
+    {state?.issued_at&&<ScarPortalPlanReview tenantId={tenantId} scarId={scar.id}
+      canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)}
+      onRefresh={load}/>}
     {message&&<p role="status">{message}</p>}
   </section>;
 }
