@@ -7,6 +7,10 @@
     {
       "path": "/api/cron/equipment-reminder-email",
       "schedule": "0 7 * * *"
+    },
+    {
+      "path": "/api/cron/scar-notifications",
+      "schedule": "15 7 * * *"
     }
   ]
 }

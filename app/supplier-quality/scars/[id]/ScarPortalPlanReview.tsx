@@ -2,6 +2,7 @@
 
 import { useEffect,useState } from "react";
 import { supabase } from "../../../../lib/supabaseClient";
+import { dispatchScarUpdate } from "../../../../lib/scarNotificationClient";
 import { SCAR_PLAN_TEXT_LIMIT, type InternalScarPlanSubmission, type ScarPlanState } from "../../../../lib/scarPlan";
 import ScarPlanSnapshot from "../../../components/ScarPlanSnapshot";
 import ScarSubmittedEvidence from "./ScarSubmittedEvidence";
@@ -35,6 +36,7 @@ export default function ScarPortalPlanReview({tenantId,scarId,canReview,onRefres
         p_supplier_feedback:feedback.trim()||null,p_internal_notes:notes.trim()||null,
       });
       if(error)throw error;
+      await dispatchScarUpdate(tenantId,scarId);
       setFeedback("");setNotes("");
       await load();await onRefresh();
     }catch(e:any){setMessage(e?.message||"Review could not be saved. Refresh the SCAR and try again.");}

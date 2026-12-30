@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
+import { fetchScarAccess, hasScarPermission, deniedScarAccess } from "../../../lib/scarAccess";
 import ClosedNcmrFrozenMode from "./ClosedNcmrFrozenMode";
 import {
   SectionCard,
@@ -16,6 +17,12 @@ export default function NcmrDetailPage() {
   const router = useRouter();
 
   const [record, setRecord] = useState<any>(null);
+  const [scarDestinationAccess,setScarDestinationAccess]=useState(deniedScarAccess);
+  useEffect(()=>{
+    let current=true;setScarDestinationAccess(deniedScarAccess);
+    if(record?.tenant_id)void fetchScarAccess(record.tenant_id).then(a=>{if(current)setScarDestinationAccess(a);}).catch(()=>{});
+    return()=>{current=false;};
+  },[record?.tenant_id]);
   const [explicitCoordinationTenant, setExplicitCoordinationTenant] = useState<string | null>(null);
   const [ncmrRoleContext, setNcmrRoleContext] = useState<{ is_internal: boolean; enforcement_active: boolean; permissions: string[] } | null>(null);
   const [linkedCapa, setLinkedCapa] = useState<any>(null);
@@ -3338,6 +3345,11 @@ This approval task was created by the MRB approval task issue recovery action. E
   };
 
   const createScarFromNcmr = async () => {
+    let destination;
+    try{
+      destination=await fetchScarAccess(String(record?.tenant_id||""));
+      if(destination.enforced&&!hasScarPermission(destination,"scar.create"))return alert("SCAR initiation permission required.");
+    }catch{return alert("Unable to verify SCAR initiation permission.");}
     if (record?.mrb_approved_by || record?.is_locked) {
       alert("This section is read-only after MRB approval or final record lock. Use the authorized Return for Revision workflow when a change to the approved MRB package is required.");
       return;
@@ -3379,6 +3391,7 @@ This approval task was created by the MRB approval task issue recovery action. E
       .join("\n");
 
     const scarPayload: any = {
+      tenant_id:record?.tenant_id,
       title: scarTitle,
       scar_title: scarTitle,
       description: scarProblemDescription,
@@ -3404,8 +3417,8 @@ This approval task was created by the MRB approval task issue recovery action. E
       supplier_name: record?.supplier_name || null,
       supplier_lot: record?.supplier_lot || null,
 
-      root_cause: rootCause || null,
-      corrective_action: correctiveAction || null,
+      root_cause: destination.enforced ? null : rootCause || null,
+      corrective_action: destination.enforced ? null : correctiveAction || null,
       severity: severity || null,
       risk_level: evaluateScarGovernance().outcome,
 
@@ -6886,9 +6899,9 @@ Governance override justification for opening CAPA: ${governanceOverrideJustific
         ) : (
           <>
             <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "14px" }}>
-              <button type="button" onClick={createScarFromNcmr} disabled={preMrbReadOnly}>
+              {(!scarDestinationAccess.enforced||hasScarPermission(scarDestinationAccess,"scar.create"))&&<button type="button" onClick={createScarFromNcmr} disabled={preMrbReadOnly}>
                 Create Linked SCAR
-              </button>
+              </button>}
             </div>
 
             <div>
