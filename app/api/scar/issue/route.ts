@@ -39,22 +39,24 @@ export async function POST(request: NextRequest) {
     // Fragment is not sent in the initial HTTP request or Referrer. The recipient
     // explicitly exchanges this one-time credential on the portal.
     const link = origin + "/supplier-portal#invite=" + token;
+    const closed = invitation.stage === "closed";
     let sent = false;
     try {
       const result = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json", "Idempotency-Key": "scar-invite-" + invitation.challenge_id },
         body: JSON.stringify({ from, to: [invitation.recipient],
-          subject: "QualiSphere — Supplier Corrective Action Request",
-          text: invitation.company_name + " has assigned SCAR " + (invitation.scar_number || "") +
-            " to you.\n\nResponse due: " + (invitation.plan_due_date || "See SCAR") +
+          subject: closed ? "QualiSphere — Closed SCAR access" : "QualiSphere — Supplier Corrective Action Request",
+          text: closed ? invitation.company_name + " has provided read-only access to your closed SCAR " + (invitation.scar_number || "") +
+            ".\n\nOpen the secure supplier portal: " + link + "\n\nThis link expires in 24 hours and can only be used once." : invitation.company_name + " has provided access to SCAR " + (invitation.scar_number || "") +
+            ".\n\nView the current stage and response deadline in the secure portal." +
             "\n\nOpen the secure supplier portal: " + link + "\n\nThis link expires in 24 hours and can only be used once." }),
       });
       sent = result.ok;
     } catch { sent = false; }
     const delivery = await db.rpc("qualisphere_scar_invitation_delivery", { p_challenge_id: invitation.challenge_id, p_sent: sent });
     return reply({ issued: true, delivered: sent, deliveryRecorded: !delivery.error,
-      message: sent ? "Supplier invitation sent." : "SCAR issued, but email delivery failed. Retry the invitation after one minute." });
+      message: sent ? (closed ? "Read-only closed SCAR access link sent." : "Supplier invitation sent.") : "The secure invitation was prepared, but email delivery failed. Retry after one minute." });
   } catch {
     return reply({ error: "Supplier invitation service unavailable." }, 503);
   }

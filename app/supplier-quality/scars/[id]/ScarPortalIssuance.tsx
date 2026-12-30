@@ -44,7 +44,9 @@ export default function ScarPortalIssuance({scar,onRecordRefresh,onPortalStage}:
   const closed=scar.status==="closed"||scar.scar_status==="closed"||state?.stage==="closed";
   const coordinator=hasScarPermission(access,"scar.coordinate");
   const canAssign=!closed&&hasScarPermission(access,"scar.own")&&(coordinator||(!state?.owner_email&&String(scar.initiated_by||scar.created_by||"").toLowerCase()===actor));
-  const canIssue=!closed&&!!state?.owner_email&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.issue")&&(coordinator||state.owner_email===actor);
+  const canSend=!!state?.owner_email&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.issue")&&(coordinator||state.owner_email===actor);
+  const canIssue=!closed&&canSend;
+  const canResendClosed=state?.stage==="closed"&&!!state.recipient_email&&!!state.plan_due_date&&canSend;
   async function assign(){
     if(!canAssign||busy||!owner.trim())return;
     setBusy(true);setMessage("");
@@ -55,15 +57,18 @@ export default function ScarPortalIssuance({scar,onRecordRefresh,onPortalStage}:
     }catch(e:any){setMessage(e?.message||"Owner assignment failed.");}finally{setBusy(false);}
   }
   async function issue(){
-    if(!canIssue||busy||!email.trim()||!due)return;
-    const replacement=!!state?.recipient_email&&email.trim().toLowerCase()!==state.recipient_email;
-    if(!window.confirm(replacement?"Reassign this SCAR and revoke the previous supplier contact's access?":"Send a secure supplier invitation?"))return;
+    if((!canIssue&&!canResendClosed)||busy)return;
+    const recipient=canResendClosed?state?.recipient_email:email.trim();
+    const deadline=canResendClosed?state?.plan_due_date:due;
+    if(!recipient||!deadline)return;
+    const replacement=!canResendClosed&&!!state?.recipient_email&&recipient.toLowerCase()!==state.recipient_email;
+    if(!window.confirm(canResendClosed?"Send a read-only access link to the existing supplier contact?":replacement?"Reassign this SCAR and revoke the previous supplier contact's access?":"Send a secure supplier invitation?"))return;
     setBusy(true);setMessage("");
     try{
       const {data}=await supabase.auth.getSession();
       if(!data.session?.access_token)throw new Error("Please sign in again.");
       const result=await fetch("/api/scar/issue",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+data.session.access_token},
-        body:JSON.stringify({tenantId,scarId:scar.id,recipientEmail:email.trim(),recipientName:name.trim(),planDueDate:due})});
+        body:JSON.stringify({tenantId,scarId:scar.id,recipientEmail:recipient,recipientName:canResendClosed?state?.recipient_name:name.trim(),planDueDate:deadline})});
       const reply=await result.json();
       if(!result.ok)throw new Error(reply.error||"Invitation failed.");
       await load();setMessage(reply.message+(reply.deliveryRecorded?"":" Delivery recording requires follow-up."));
@@ -83,6 +88,7 @@ export default function ScarPortalIssuance({scar,onRecordRefresh,onPortalStage}:
       <label>Plan Response Due Date<input type="date" value={due} disabled={!!state?.issued_at} onChange={e=>setDue(e.target.value)} style={field}/></label>
       <button disabled={busy||!email.trim()||!due} onClick={issue} style={{justifySelf:"start",background:"#2563eb",color:"white",padding:"8px 14px",border:0,borderRadius:6}}>{state?.issued_at?(state.recipient_email!==email.trim().toLowerCase()?"Reassign & Send Invitation":"Resend Invitation"):"Issue SCAR"}</button>
     </div>:state?.recipient_email&&<p><strong>Supplier Contact Email:</strong> {state.recipient_email}</p>}
+    {canResendClosed&&<button disabled={busy} onClick={issue} style={{background:"#2563eb",color:"white",padding:"8px 14px",border:0,borderRadius:6}}>Send Read-Only Access Link</button>}
     {state?.issued_at&&<ScarPortalPlanReview tenantId={tenantId} scarId={scar.id}
       canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)}
       onRefresh={load}/>}
