@@ -70,7 +70,7 @@ export default function PersistentAppShell({ children }: { children: React.React
   const [companyAdmin, setCompanyAdmin] = useState(false);
   const [legacyInternalAdmin, setLegacyInternalAdmin] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const publicPage = pathname === "/" || pathname === "/login" || pathname.startsWith("/signup") || pathname.startsWith("/sign-up") || pathname.startsWith("/auth/") || pathname.startsWith("/platform-admin") || pathname.startsWith("/admin/companies");
+  const publicPage = pathname === "/supplier-portal" || pathname.startsWith("/supplier-portal/") || pathname === "/" || pathname === "/login" || pathname.startsWith("/signup") || pathname.startsWith("/sign-up") || pathname.startsWith("/auth/") || pathname.startsWith("/platform-admin") || pathname.startsWith("/admin/companies");
   useEffect(() => {
     if (publicPage) return;
     let cancelled = false;
