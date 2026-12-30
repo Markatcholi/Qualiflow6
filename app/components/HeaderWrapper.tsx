@@ -8,7 +8,7 @@ export default function HeaderWrapper() {
 
   const publicRoutes = ["/", "/login"];
 
-  if (publicRoutes.includes(pathname)) {
+  if (publicRoutes.includes(pathname) || pathname === "/supplier-portal" || pathname.startsWith("/supplier-portal/")) {
     return null;
   }
 
