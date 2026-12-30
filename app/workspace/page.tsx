@@ -6,6 +6,8 @@ import { supabase } from "../../lib/supabaseClient";
 import { fetchDocumentAccess, documentPermission } from "../../lib/documentAccess";
 import { deniedAuditAccess, fetchAuditAccess, hasAuditPermission, filterAuditWorkspaceTasks, auditWorkspaceOwnedAllowed } from "../../lib/auditAccess";
 import { deniedEquipmentAccess, fetchEquipmentAccess, hasEquipmentPermission } from "../../lib/equipmentAccess";
+import { fetchScarAccess } from "../../lib/scarAccess";
+import { deniedScarWorkspace, legacyScarWorkspace, normalizeScarWorkspace, legacyScarTaskAllowed, type ScarWorkspaceState } from "../../lib/scarWorkspace";
 
 type ModuleGroupKey = "myWork" | "quality" | "analytics" | "administration";
 type WorkspaceFilter =
@@ -72,6 +74,7 @@ export default function HomePage() {
   const [companyName, setCompanyName] = useState("");
   const [activeTenantId, setActiveTenantId] = useState("");
   const [auditAccess,setAuditAccess]=useState(deniedAuditAccess);
+  const [scarWorkspace,setScarWorkspace]=useState<ScarWorkspaceState>(deniedScarWorkspace);
   const [isInternalTenant, setIsInternalTenant] = useState(false);
   const [isCompanyAdministrator, setIsCompanyAdministrator] = useState(false);
   const [isQmsAdministrator, setIsQmsAdministrator] = useState(false);
@@ -105,8 +108,8 @@ export default function HomePage() {
   ].includes(normalizedRole);
 
   const qualityModules = useMemo(
-    () => QUALITY_MODULES.filter((item) => (isInternalTenant || moduleIsEnabled(item.module, enabledModules)) && (item.module!=="audit_management" || hasAuditPermission(auditAccess,"audit.view"))),
-    [enabledModules, isInternalTenant, auditAccess]
+    () => QUALITY_MODULES.filter((item) => (isInternalTenant || moduleIsEnabled(item.module, enabledModules)) && (item.module!=="audit_management" || hasAuditPermission(auditAccess,"audit.view")) && (item.module!=="scar" || !scarWorkspace.enforced || scarWorkspace.canView)),
+    [enabledModules, isInternalTenant, auditAccess, scarWorkspace]
   );
 
   const analyticsModules = useMemo(
@@ -242,7 +245,19 @@ export default function HomePage() {
       const dciTaskAllowed=(task:any)=>!["document_change_initiation","document","controlled_document","controlled_documents"].includes(String(task.entity_type||"").toLowerCase())||!documentAccess.enforced||documentPermission(documentAccess,task.task_type==="document_post_approval"?"document.task.complete":dciTaskPermission[task.task_type]||"document.view");
       const currentAuditAccess=await fetchAuditAccess(tenantId).catch(()=>deniedAuditAccess);
       setAuditAccess(currentAuditAccess);
-      let rawAssignedTasks = await filterAuditWorkspaceTasks(tenantId,currentAuditAccess,(taskResponse.data || []).filter(capaTaskAllowed).filter(dciTaskAllowed),userEmail);
+      let currentScarWorkspace=deniedScarWorkspace;
+      // Fallback to the Phase 1 access gate during staged deployment. If the
+      // tenant is active but the Phase 6 RPC is unavailable, fail closed for SCAR only.
+      try {
+        const projection=await supabase.rpc("qualisphere_scar_workspace",{p_tenant_id:tenantId});
+        if(projection.error){
+          const access=await fetchScarAccess(tenantId);
+          if(!access.enforced)currentScarWorkspace=legacyScarWorkspace;
+          else console.warn("SCAR workspace projection unavailable; SCAR tasks hidden pending refresh.");
+        } else currentScarWorkspace=normalizeScarWorkspace(projection.data);
+      }catch{console.warn("SCAR workspace authorization unavailable.");}
+      setScarWorkspace(currentScarWorkspace);
+      let rawAssignedTasks = await filterAuditWorkspaceTasks(tenantId,currentAuditAccess,(taskResponse.data || []).filter(capaTaskAllowed).filter(dciTaskAllowed).filter((item:any)=>legacyScarTaskAllowed(currentScarWorkspace,item)),userEmail);
       const equipmentAccess = await fetchEquipmentAccess(tenantId).catch(() => deniedEquipmentAccess);
       if (equipmentAccess.enforced) {
         const equipmentIds = rawAssignedTasks.filter((task:any) => String(task.entity_type || "").toLowerCase() === "equipment").map((task:any) => task.entity_id).filter(Boolean);
@@ -305,6 +320,7 @@ export default function HomePage() {
       ]);
       const entitlementFilteredOwnedItems = ownedRecordItems.filter(
         (item: any) => (internalTenant || workItemModuleEnabled(item, entitlementSet)) &&
+          legacyScarTaskAllowed(currentScarWorkspace,item,true) &&
           (item.workspace_item_type !== "owned_capa" || (!capaRoleError && (!capaPermissionActive || capaRoleCodes.has("capa_owner")))) &&
           (item.workspace_item_type !== "owned_audit" || auditWorkspaceOwnedAllowed(currentAuditAccess,item,tenantId,userEmail))
       );
@@ -326,6 +342,7 @@ export default function HomePage() {
         [
           ...assignedTaskItems,
           ...equipmentTaskItems,
+          ...currentScarWorkspace.tasks.map(task=>({...task,workspace_item_type:"assigned_task" as WorkspaceItemType})),
           ...entitlementFilteredOwnedItems,
           ...entitlementFilteredDocumentReviewItems,
           ...trainingItems.filter((item: any) => internalTenant || workItemModuleEnabled(item, entitlementSet)),
@@ -1165,6 +1182,7 @@ function requiresUserAction(record: any, itemType: WorkspaceItemType) {
 }
 
 function canReassignItem(item: any) {
+  if(item.scar_portal_task===true)return false;
   const documentReassignable = ["dci_formal_approval","dci_administrative_review","dci_post_approval_coordination","dci_post_approval_action","document_post_approval"].includes(item.task_type) && String(item.status||"").toLowerCase()==="pending" && Boolean(item.assigned_to_email);
   return (!item.equipment_permission_enforced || item.task_type !== "equipment_record_release") && (!item.document_permission_enforced || documentReassignable) && item.task_type !== "equipment_execution" && (item.workspace_item_type === "assigned_task" || item.workspace_item_type === "owned_capa");
 }
