@@ -1,0 +1,46 @@
+# SCAR supplier portal — implementation contract
+
+## Scope and rollout
+
+SCAR remains the existing supplier quality module and record register. This incremental rollout must not expose external accounts to QMS or change existing SCAR histories. Phase 1 adds configurable permissions, manual contact email entry and private storage only. No supplier is invited, no new permission enforcement is enabled, and existing roles and records remain operational. Subsequent phases implement commands, email delivery, supplier portal, internal review/task integration, and activation after readiness checks. Test the complete flow together after implementation.
+
+## Roles and assignments
+
+Use stable permission codes, scoped to the active company. Internal employees enter an email in a text input, not an employee selector; validate active membership, employee status and the specific functional permissions on the server. Supplier selected from supplier register; contact email typed for each SCAR, never inherited from supplier profile or automatically selected. Supplier profile is unchanged. A supplier recipient is neither a regular employee nor a tenant membership.
+
+- Coordinator: view, coordinate, create, own, issue, review, verify.
+- Owner: view, create, own, issue, review, verify.
+- Approver: view, approve assigned closure.
+- Viewer: view.
+- Legacy SCAR User remains a view-only preset; legacy administrator retirement is deferred until activation readiness.
+- Customer roles may combine permissions. No role name or job title authorizes a workflow operation.
+
+## Workflow
+
+| Stage | Actor | Required action / next state |
+|---|---|---|
+| Draft | SCAR owner | Document issue; select supplier; assign internal owner; enter supplier contact email and plan response deadline. |
+| Plan pending | Supplier | Immediate containment/correction, root cause, proposed corrective actions, planned completion date, supporting evidence, electronic submission. |
+| Plan review | SCAR owner | Accept plan (implementation pending) or return with supplier-visible feedback; new plan cycle. |
+| Implementation pending | Supplier | Document completed actions, actual implementation dates, evidence, electronically submit. Plan snapshot remains read-only. |
+| Implementation review | SCAR owner | Accept implementation (effectiveness pending) or return with feedback; new implementation cycle. |
+| Effectiveness pending | Assigned internal employee | Record verification method, outcome and objective evidence; ineffective result must route for additional action. |
+| Closure review | Assigned authorized approver | Review completed record, approve with electronic signature or return for additional action. |
+| Closed | System | Lock history and notify supplier; supplier sees only its authorized closed SCAR and its own response history. |
+
+Each supplier submission has an immutable phase/cycle snapshot, identity, timestamp and signature meaning. Return feedback visible to supplier is distinct from confidential internal notes. Owner must not edit the supplier's submitted response. Accepting an action plan is not accepting completed implementation. The server will enforce stage transitions; direct changes to legacy status fields must not bypass them after activation. Existing linked Audit/NCMR initiation paths must respect SCAR initiation permission and must not send automatically.
+
+## External access and evidence
+
+Supplier authentication will use dedicated, SCAR-scoped, server-side one-time email challenge and short-lived session credentials (not general Supabase Auth employee sessions, and no employee membership). Use cryptographically random tokens, store SHA-256 digests only, expire/consume the challenge atomically, and validate current unrevoked grant and active issuing tenant on every operation. Session cookie must be Secure, HttpOnly, SameSite and limited to the vendor portal path. Reassignment revokes old grants, challenges and sessions. Do not return the token in logs or analytics; exchange it for a cookie and remove it from the URL. Rate-limit initiation and verification and give generic invalid/expired responses. No public listing or broad supplier-wide grant is inferred from email or supplier organization. A dashboard may eventually list only separately authenticated/authorized assignments.
+
+Private schema `qualisphere_supplier_portal` has no privileges for anon, authenticated or service_role and RLS is enabled. Later, narrowly scoped server-only database commands must use explicit grants, check the caller/session, validate tenant/record relationships, and return only the supplier-visible projection. Internal QMS commands must use the signed-in internal employee and functional permission checks, not trust a submitted email. No general table access or public storage bucket. Evidence uploads/downloads must be private, authorization checked per record, phase, cycle and attachment, and tied to immutable submission metadata. Internal notes never appear in the external projection.
+
+Email notifications use existing server-side Resend infrastructure, after database issuance/return/closure transaction commits; issuance and delivery status must be distinguishable and retryable without duplicating access grants. Supplier response due reminders, submission routed to internal workspace, effectiveness assignments and closure decisions will be wired in later phases.
+
+## Final activation checklist
+
+- Configure roles and assignment eligibility; ensure independent assigned approver.
+- Validate legacy records and pending tasks without rewriting previously signed evidence.
+- Test direct/API access, tenant boundaries, revoked/expired/replayed tokens, unauthorized files, wrong recipients, return cycles, immutable history, email retries, assignment validation, and closure gating.
+- Confirm new-company inheritance and existing-company rollout readiness before activating.
