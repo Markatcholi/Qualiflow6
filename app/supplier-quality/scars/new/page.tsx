@@ -41,7 +41,7 @@ export default function NewScarPage() {
     const supplier = suppliers.find((item) => item.id === selectedId);
     setSupplierId(selectedId);
     setSupplierName(supplier?.supplier_name || "");
-    setAssignedSupplierContact(supplier?.primary_contact_email || "");
+    if (selectedId !== supplierId) setAssignedSupplierContact("");
   };
 
   const onNcmrChange = (selectedId: string) => {
@@ -49,6 +49,7 @@ export default function NewScarPage() {
     setLinkedNcmrId(selectedId);
     setLinkedNcmrNumber(ncmr?.ncmr_number || "");
     if (ncmr) {
+      if ((ncmr.supplier_id || "") !== supplierId) setAssignedSupplierContact("");
       setSupplierId(ncmr.supplier_id || "");
       setSupplierName(ncmr.supplier_name || "");
       setTitle(`SCAR for ${ncmr.ncmr_number || ncmr.title}`);
@@ -60,6 +61,8 @@ export default function NewScarPage() {
   const createScar = async () => {
     if (!supplierId) return alert("Supplier is required.");
     if (!title.trim()) return alert("SCAR title is required.");
+    const contactEmail = assignedSupplierContact.trim().toLowerCase();
+    if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) return alert("Enter a valid supplier contact email.");
 
     const { data: userData } = await supabase.auth.getUser();
     const userEmail = userData?.user?.email || "unknown";
@@ -76,7 +79,7 @@ export default function NewScarPage() {
         severity,
         risk_level: riskLevel,
         issue_summary: description,
-        assigned_supplier_contact: assignedSupplierContact,
+        assigned_supplier_contact: contactEmail || null,
         due_date: dueDate || null,
         response_due_date: dueDate || null,
         status: "supplier_response_pending",
@@ -143,7 +146,7 @@ export default function NewScarPage() {
             <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option>
           </select>
         </Field>
-        <Field label="Supplier Contact / Owner"><input value={assignedSupplierContact} onChange={(e) => setAssignedSupplierContact(e.target.value)} style={inputStyle} /></Field>
+        <Field label="Supplier Contact Email"><input type="email" autoComplete="off" value={assignedSupplierContact} onChange={(e) => setAssignedSupplierContact(e.target.value)} style={inputStyle} /></Field>
         <Field label="Response Due Date"><input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} style={inputStyle} /></Field>
         <button onClick={createScar}>Create SCAR</button>
       </section>
