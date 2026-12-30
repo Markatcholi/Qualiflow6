@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
     });
     if (error) {
       if (error.code === "42501") return reply({ error: "Supplier session unavailable or expired." }, 401);
-      if (error.code === "55000" || error.code === "23505") return reply({ error: "The plan stage has changed. Refresh the SCAR." }, 409);
+      if (error.code === "55000" || error.code === "23505") return reply({ error: "The plan stage has changed or an evidence upload is pending. Refresh the SCAR." }, 409);
       if (["22023", "22007", "22008"].includes(error.code)) return reply({ error: "Check the required plan fields, completion date and signature." }, 400);
       return reply({ error: "Unable to save the plan." }, 503);
     }
