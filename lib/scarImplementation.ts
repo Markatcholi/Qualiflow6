@@ -18,6 +18,7 @@ export type ScarImplementationState<T extends ScarImplementationSubmission = Sca
   stage: string; cycle: number; draft?: ScarImplementationResponse | null; history: T[];
   implementation_due_date?: string | null;
   accepted_actions?: string | null;
+  rework_feedback?: string | null;
 };
 export function normalizeScarImplementation(value: unknown): ScarImplementationResponse | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;

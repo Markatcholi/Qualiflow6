@@ -33,6 +33,7 @@ export default function ScarDetailPage() {
   const [supplierResponse, setSupplierResponse] = useState("");
   const [effectivenessVerification, setEffectivenessVerification] = useState("");
   const [status, setStatus] = useState("open");
+  const [portalStage,setPortalStage]=useState<string|null>(null);
 
   const fetchScar = async () => {
     const { data, error } = await supabase
@@ -68,10 +69,12 @@ export default function ScarDetailPage() {
   };
 
   useEffect(() => {
+    setPortalStage(null);
     if (id) fetchScar();
   }, [id]);
 
   const saveScar = async () => {
+    if(portalStage)return;
     const { data: userData } = await supabase.auth.getUser();
     const userEmail = userData?.user?.email || "unknown";
 
@@ -105,6 +108,7 @@ export default function ScarDetailPage() {
   };
 
   const closeScar = async () => {
+    if(portalStage)return;
     if (!rootCause.trim()) {
       alert("Root cause is required before SCAR closure.");
       return;
@@ -161,7 +165,8 @@ export default function ScarDetailPage() {
     return <main style={{ padding: "24px", fontFamily: "Arial" }}>SCAR not found.</main>;
   }
 
-  const isClosed = scar.status === "closed";
+  const isClosed = scar.status === "closed" || portalStage === "closed";
+  const legacyLocked = isClosed || !!portalStage;
 
   return (
     <main style={{ padding: "24px", fontFamily: "Arial" }}>
@@ -177,7 +182,7 @@ export default function ScarDetailPage() {
         <div>
           <h1>{scar.scar_number || "SCAR"} — {scar.title || "Untitled SCAR"}</h1>
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-            <StatusBadge status={scar.status || "open"} />
+            <StatusBadge status={portalStage || scar.status || "open"} />
             <StatusBadge status={scar.risk_level || "risk not set"} />
             <StatusBadge status={scar.severity || "severity not set"} />
           </div>
@@ -191,8 +196,8 @@ export default function ScarDetailPage() {
       </div>
 
 
-      <ScarPortalIssuance scar={scar} />
-      <ModuleCoordinatorAssignment
+      <ScarPortalIssuance scar={scar} onRecordRefresh={fetchScar} onPortalStage={setPortalStage} />
+      {!portalStage&&<ModuleCoordinatorAssignment
         tenantId={scar.tenant_id}
         moduleCode="scar"
         entityType="scar"
@@ -201,7 +206,7 @@ export default function ScarDetailPage() {
         assignee={scar.effectiveness_owner}
         locked={isClosed}
         onRefresh={fetchScar}
-      />
+      />}
 
       <SectionCard
         title="SCAR Summary"
@@ -215,7 +220,7 @@ export default function ScarDetailPage() {
           <FieldRow label="Linked NCMR" value={scar.linked_ncmr_number} />
           <FieldRow label="Severity" value={scar.severity} />
           <FieldRow label="Risk Level" value={scar.risk_level} />
-          <FieldRow label="Status" value={scar.status} />
+          <FieldRow label="Status" value={portalStage || scar.status} />
           <FieldRow label="Due Date" value={scar.due_date} />
           <FieldRow label="Initiated By" value={scar.initiated_by} />
           <FieldRow label="Initiated At" value={scar.initiated_at} />
@@ -233,8 +238,8 @@ export default function ScarDetailPage() {
         <FieldRow label="Issue Summary" value={scar.issue_summary} />
       </SectionCard>
 
-      <SectionCard
-        title="Supplier Response"
+      {(!portalStage||!!supplierResponse)&&<SectionCard
+        title={portalStage?"Historical Supplier Response":"Supplier Response"}
         subtitle="Document supplier response before quality review and root cause assessment."
         defaultOpen={!supplierResponse}
       >
@@ -242,15 +247,15 @@ export default function ScarDetailPage() {
           <textarea
             value={supplierResponse}
             onChange={(e) => setSupplierResponse(e.target.value)}
-            disabled={isClosed}
+            disabled={legacyLocked}
             rows={5}
             style={standardTextareaStyle}
           />
         </FormField>
-      </SectionCard>
+      </SectionCard>}
 
-      <SectionCard
-        title="Root Cause and Corrective Action"
+      {(!portalStage||!!rootCause||!!correctiveAction)&&<SectionCard
+        title={portalStage?"Historical Root Cause and Corrective Action":"Root Cause and Corrective Action"}
         subtitle="Document root cause and supplier corrective action plan."
         defaultOpen={true}
       >
@@ -258,7 +263,7 @@ export default function ScarDetailPage() {
           <textarea
             value={rootCause}
             onChange={(e) => setRootCause(e.target.value)}
-            disabled={isClosed}
+            disabled={legacyLocked}
             rows={5}
             style={standardTextareaStyle}
           />
@@ -268,14 +273,14 @@ export default function ScarDetailPage() {
           <textarea
             value={correctiveAction}
             onChange={(e) => setCorrectiveAction(e.target.value)}
-            disabled={isClosed}
+            disabled={legacyLocked}
             rows={5}
             style={standardTextareaStyle}
           />
         </FormField>
-      </SectionCard>
+      </SectionCard>}
 
-      <SectionCard
+      {!portalStage?<SectionCard
         title="Effectiveness Verification and Closure"
         subtitle="Verify effectiveness, update status, save progress, or close the SCAR."
         defaultOpen={true}
@@ -284,7 +289,7 @@ export default function ScarDetailPage() {
           <textarea
             value={effectivenessVerification}
             onChange={(e) => setEffectivenessVerification(e.target.value)}
-            disabled={isClosed}
+            disabled={legacyLocked}
             rows={5}
             style={standardTextareaStyle}
           />
@@ -294,7 +299,7 @@ export default function ScarDetailPage() {
           <select
             value={status}
             onChange={(e) => setStatus(e.target.value)}
-            disabled={isClosed}
+            disabled={legacyLocked}
             style={standardInputStyle}
           >
             <option value="open">Open</option>
@@ -309,7 +314,7 @@ export default function ScarDetailPage() {
           <button
             type="button"
             onClick={saveScar}
-            disabled={isClosed}
+            disabled={legacyLocked}
             style={primaryButtonStyle}
           >
             Save SCAR
@@ -318,7 +323,7 @@ export default function ScarDetailPage() {
           <ConfirmButton
             confirmMessage="Close this SCAR with electronic signature confirmation?"
             onConfirm={closeScar}
-            disabled={isClosed}
+            disabled={legacyLocked}
             style={successButtonStyle}
           >
             Close SCAR
@@ -330,7 +335,7 @@ export default function ScarDetailPage() {
             </span>
           ) : null}
         </ActionToolbar>
-      </SectionCard>
+      </SectionCard>:effectivenessVerification?<SectionCard title="Historical Effectiveness Verification" defaultOpen={false}><FieldRow label="Effectiveness Verification" value={effectivenessVerification}/></SectionCard>:null}
     </main>
   );
 }
