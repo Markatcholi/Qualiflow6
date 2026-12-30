@@ -1,6 +1,7 @@
 "use client";
 
 import ModuleCoordinatorAssignment from "../../../components/ModuleCoordinatorAssignment";
+import ScarPortalIssuance from "./ScarPortalIssuance";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
@@ -190,6 +191,7 @@ export default function ScarDetailPage() {
       </div>
 
 
+      <ScarPortalIssuance scar={scar} />
       <ModuleCoordinatorAssignment
         tenantId={scar.tenant_id}
         moduleCode="scar"
