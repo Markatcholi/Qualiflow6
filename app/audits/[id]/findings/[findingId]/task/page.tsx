@@ -224,6 +224,7 @@ export default function AuditFindingTaskPage() {
       {!finding.linked_capa_id&&escalationOptions.capa_allowed&&<><label>CAPA Owner <select value={capaOwner} onChange={e=>setCapaOwner(e.target.value)}><option value="">Select CAPA Owner</option>{escalationOptions.capa_owners.map(owner=><option key={owner} value={owner}>{owner}</option>)}</select></label><button disabled={escalationBusy||submitting||!capaOwner} onClick={()=>void createEscalation("capa")}>Create Linked CAPA</button></>}
     </div>:<p><Link href={`/audits/${audit.id}`}>Open Audit to create a linked CAPA or SCAR</Link></p>}
     <label>Risk-Based Justification if SCAR/CAPA is Not Opened</label><textarea style={field} rows={4} disabled={submitting||escalationBusy} value={escalationJustification} onChange={e=>setEscalationJustification(e.target.value)}/>
+    <button type="button" disabled={submitting||escalationBusy} onClick={async()=>{setEscalationBusy(true);try{await saveEscalationJustification();}finally{setEscalationBusy(false);}}}>Save Escalation Justification</button>
     {finding.finding_severity==="major"&&<p>Major findings require a linked CAPA/SCAR or risk-based justification before submission.</p>}</>:<p><b>Risk-Based Justification:</b> {showEscalation.escalation_justification||"N/A"}</p>}
   </section>;
   return <main style={page}>
