@@ -58,7 +58,7 @@ export default function AuditDetailPage() {
   const canManageRecord = !!audit && canManageAudit(access, audit.owner_email, currentUserEmail);
   const canEditAudit = canManageRecord && !audit?.is_locked && audit?.status !== "closed" && audit?.closure_approval_status !== "pending";
   const canVerifyFinding = (finding:any) => !!audit && (!access.enforced || (!audit.is_locked && audit.status!=="closed" && audit.closure_approval_status!=="pending")) && canVerifyAuditFinding(access,audit.lead_auditor_email,currentUserEmail,finding.finding_status);
-  const canEvaluateEscalation = (finding:any) => !access.enforced || (finding.finding_status!=="closed" && (canEditAudit || canVerifyFinding(finding)));
+  const canEvaluateEscalation = (finding:any) => !!audit && !audit.is_locked && audit.status!=="closed" && audit.closure_approval_status!=="pending" && ["open","returned_for_action"].includes(finding.finding_status) && canRespondToAuditFinding(access,finding.finding_owner,currentUserEmail,finding.finding_status);
 
   const uploadAuditFiles=async(files:FileList|null,kind:"execution"|"finding",findingId?:string)=>{
     if(!files?.length||!audit||isLocked||(!canEditAudit && (kind==="execution"||access.enforced)))return;
@@ -140,8 +140,12 @@ export default function AuditDetailPage() {
       catch(e:any) { setClosureMessage(e?.message||"Unable to load eligible closure approvers."); }
     }
     if (verifiedAccess.enforced && hasAuditPermission(verifiedAccess,"audit.own")) {
-      try { setEligibleFindingOwners(await fetchEligibleAuditFindingOwners(tenantId,id)); setEscalationOptions(await fetchAuditEscalationOptions(tenantId,id)); }
+      try { setEligibleFindingOwners(await fetchEligibleAuditFindingOwners(tenantId,id)); }
       catch(e:any) { setFindingMessage(e?.message||"Unable to load eligible Finding Owners."); }
+    }
+    if (verifiedAccess.enforced && hasAuditPermission(verifiedAccess,"audit.respond")) {
+      try { setEscalationOptions(await fetchAuditEscalationOptions(tenantId,id)); }
+      catch(e:any) { setFindingMessage(e?.message||"Unable to load escalation permissions."); }
     }
     if (auditRes.data) {
       setPlanning({
@@ -419,6 +423,12 @@ export default function AuditDetailPage() {
       return setResponseMessages({...responseMessages, [finding.id]:"Corrective Action is required for Minor and Major Findings."});
     }
 
+    const justification=(escalationJustifications[finding.id]||"").trim();
+    if(finding.finding_severity==="major" && !finding.linked_capa_id && !finding.linked_scar_id && !justification)
+      return setResponseMessages({...responseMessages,[finding.id]:"Complete the major-finding escalation evaluation before submitting the response."});
+    if(justification!==String(finding.escalation_justification||"").trim()){
+      if(!await saveEscalationJustification(finding,false)) return;
+    }
     if (access.enforced) {
       try {
         await submitAuditFindingResponse(audit.tenant_id,id,finding.id,null,response);
@@ -476,7 +486,7 @@ export default function AuditDetailPage() {
       return setVerificationMessages({...verificationMessages,[finding.id]:"Only the assigned Lead Auditor can verify this finding from the routed My Workspace task."});
     }
     const escalationComplete = !!finding.linked_scar_id || !!finding.linked_capa_id || !!String(finding.escalation_justification || "").trim();
-    if (finding.finding_severity === "major" && !escalationComplete) {
+    if (decision === "accept" && finding.finding_severity === "major" && !escalationComplete) {
       return setVerificationMessages({...verificationMessages,[finding.id]:"Major Finding requires CAPA/SCAR linkage or a saved risk-based justification before verification can be completed."});
     }
     const notes = String(verificationNotes[finding.id] || "").trim();
@@ -541,7 +551,7 @@ export default function AuditDetailPage() {
   };
 
   const createScarFromFinding = async (finding: any) => {
-    if (isLocked || (access.enforced && (!canEditAudit || finding.finding_status==="closed" || !escalationOptions.scar_allowed))) return alert("Audit management and SCAR access are required.");
+    if (isLocked || !canEvaluateEscalation(finding) || (access.enforced && !escalationOptions.scar_allowed)) return alert("Assigned Finding Owner and SCAR access are required.");
     if (finding.linked_scar_id) return alert("This finding already has a linked SCAR.");
 
     const confirmed = window.confirm(
@@ -633,7 +643,7 @@ export default function AuditDetailPage() {
   };
 
   const createCapaFromFinding = async (finding: any) => {
-    if (isLocked || (access.enforced && (!canEditAudit || finding.finding_status==="closed" || !escalationOptions.capa_allowed))) return alert("Audit management and CAPA initiation permission are required.");
+    if (isLocked || !canEvaluateEscalation(finding) || (access.enforced && !escalationOptions.capa_allowed)) return alert("Assigned Finding Owner and CAPA initiation permission are required.");
     if (access.enforced && !escalationOptions.capa_owners.includes(escalationOwners[finding.id]||"")) return alert("Select an authorized CAPA Owner.");
     if (finding.linked_capa_id) return alert("This finding already has a linked CAPA.");
 
@@ -717,11 +727,10 @@ export default function AuditDetailPage() {
     fetchData();
   };
 
-  const saveEscalationJustification = async (finding: any) => {
-    if (isLocked || !canEvaluateEscalation(finding)) return alert("Audit escalation evaluation permission is required.");
+  const saveEscalationJustification = async (finding: any, refresh=true) => {
+    if (isLocked || !canEvaluateEscalation(finding)) {alert("Assigned Finding Owner escalation evaluation permission is required.");return false;}
 
-    const justification = escalationJustifications[finding.id] || "";
-    if (!justification.trim()) return alert("Escalation justification is required.");
+    const justification = (escalationJustifications[finding.id] || "").trim() || null;
 
     const { data: userData } = await supabase.auth.getUser();
     const userEmail = userData?.user?.email || "unknown";
@@ -732,14 +741,14 @@ export default function AuditDetailPage() {
         escalation_justification: justification,
         scar_evaluation_outcome: finding.linked_scar_id
           ? finding.scar_evaluation_outcome
-          : "not_opened_with_justification",
+          : justification ? "not_opened_with_justification" : null,
         capa_evaluation_outcome: finding.linked_capa_id
           ? finding.capa_evaluation_outcome
-          : "not_opened_with_justification",
+          : justification ? "not_opened_with_justification" : null,
       })
-      .eq("id", finding.id);
+      .eq("id", finding.id).eq("tenant_id",audit.tenant_id);
 
-    if (error) return alert(error.message);
+    if (error) {alert(error.message);return false;}
 
     await supabase.rpc("qualisphere_add_audit_log", {
       p_entity_type: "audit_finding",
@@ -748,8 +757,8 @@ export default function AuditDetailPage() {
       p_details: `Escalation justification saved: ${justification}`,
     });
 
-    alert("Escalation justification saved.");
-    fetchData();
+    if(refresh){alert("Escalation justification saved."); await fetchData();}
+    return true;
   };
 
   const submitAuditClosureApproval = async () => {
@@ -1092,6 +1101,22 @@ export default function AuditDetailPage() {
                   <textarea value={findingResponses[f.id]?.corrective_action || ""} onChange={(e)=>setFindingResponses({...findingResponses,[f.id]:{...(findingResponses[f.id]||{}),corrective_action:e.target.value}})} disabled={isLocked || !canRespondToAuditFinding(access,f.finding_owner,currentUserEmail,f.finding_status)} rows={4} style={standardTextareaStyle}/>
                 </FormField>
                 <div style={{marginBottom:12}}><strong>Response Evidence Attachments:</strong>{attachmentList(f.response_attachments)}</div>
+                <div style={{borderTop:"1px solid #e5e7eb",paddingTop:12,marginTop:12,marginBottom:12}}>
+                  <h4 style={{marginTop:0}}>Escalation Evaluation</h4>
+                  <p><strong>Linked SCAR:</strong> {f.linked_scar_id||"Not opened"}</p>
+                  <p><strong>Linked CAPA:</strong> {f.linked_capa_id||"Not opened"}</p>
+                  {!isLocked && canEvaluateEscalation(f)?<>
+                    <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+                      {!f.linked_scar_id && (!access.enforced||escalationOptions.scar_allowed) && <button type="button" onClick={()=>createScarFromFinding(f)}>Create Linked SCAR</button>}
+                      {access.enforced && escalationOptions.capa_allowed && !f.linked_capa_id && <label>CAPA Owner <select value={escalationOwners[f.id]||""} onChange={e=>setEscalationOwners({...escalationOwners,[f.id]:e.target.value})} style={inputStyle}><option value="">Select CAPA Owner</option>{escalationOptions.capa_owners.map(email=><option key={email} value={email}>{email}</option>)}</select></label>}
+                      {!f.linked_capa_id && (!access.enforced||escalationOptions.capa_allowed) && <button type="button" onClick={()=>createCapaFromFinding(f)} disabled={access.enforced&&!escalationOptions.capa_owners.includes(escalationOwners[f.id]||"")}>Create Linked CAPA</button>}
+                    </div>
+                    <FormField label="Risk-Based Justification if SCAR/CAPA is Not Opened">
+                      <textarea value={escalationJustifications[f.id]||""} onChange={e=>setEscalationJustifications({...escalationJustifications,[f.id]:e.target.value})} rows={4} style={standardTextareaStyle}/>
+                    </FormField>
+                    <button type="button" onClick={()=>saveEscalationJustification(f)}>Save Escalation Justification</button>
+                  </>:<p><strong>Risk-Based Justification:</strong> {f.escalation_justification||"N/A"}</p>}
+                </div>
                 {!isLocked && canRespondToAuditFinding(access,f.finding_owner,currentUserEmail,f.finding_status) && <button type="button" onClick={()=>saveFindingResponse(f)} style={primaryButtonStyle}>Submit Response for Verification</button>}
                 {responseMessages[f.id] && <p style={{fontWeight:600}}>{responseMessages[f.id]}</p>}
               </div>
@@ -1121,37 +1146,7 @@ export default function AuditDetailPage() {
                 )}
               </div>
 
-              <div style={{ borderTop: "1px solid #e5e7eb", paddingTop: "12px", marginTop: "12px" }}><h4 style={{marginTop:0}}>Escalation Evaluation — Complete Before Response Verification</h4><div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                <button type="button" onClick={() => createScarFromFinding(f)} disabled={isLocked || !!f.linked_scar_id || (access.enforced && (!canEditAudit || f.finding_status==="closed" || !escalationOptions.scar_allowed))}>
-                  Create Linked SCAR
-                </button>
 
-                {access.enforced && canEditAudit && f.finding_status!=="closed" && escalationOptions.capa_allowed && !f.linked_capa_id && <label>CAPA Owner <select value={escalationOwners[f.id]||""} onChange={e=>setEscalationOwners({...escalationOwners,[f.id]:e.target.value})} style={inputStyle}><option value="">Select CAPA Owner</option>{escalationOptions.capa_owners.map(email=><option key={email} value={email}>{email}</option>)}</select></label>}
-                <button type="button" onClick={() => createCapaFromFinding(f)} disabled={isLocked || !!f.linked_capa_id || (access.enforced && (!canEditAudit || f.finding_status==="closed" || !escalationOptions.capa_allowed || !escalationOptions.capa_owners.includes(escalationOwners[f.id]||"")))}>
-                  Create Linked CAPA
-                </button>
-              </div></div>
-
-              <div style={{ marginTop: "12px" }}>
-                <FormField label="Risk-Based Justification if SCAR/CAPA is Not Opened">
-                  <textarea
-                    value={escalationJustifications[f.id] || ""}
-                    onChange={(e) =>
-                      setEscalationJustifications({
-                        ...escalationJustifications,
-                        [f.id]: e.target.value,
-                      })
-                    }
-                    disabled={isLocked || !canEvaluateEscalation(f)}
-                    rows={4}
-                    style={standardTextareaStyle}
-                  />
-                </FormField>
-
-                <button type="button" onClick={() => saveEscalationJustification(f)} disabled={isLocked || !canEvaluateEscalation(f)}>
-                  Save Escalation Justification
-                </button>
-              </div>
             </div>
           ))
         )}
