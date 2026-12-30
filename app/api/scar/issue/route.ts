@@ -1,0 +1,61 @@
+import { NextRequest, NextResponse } from "next/server";
+import { supplierPortalDb, portalDigest, randomPortalToken, portalSiteOrigin } from "../../../../lib/supplierPortalServer";
+
+export const runtime = "nodejs";
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function reply(body: Record<string, unknown>, status = 200) {
+  return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const bearer = request.headers.get("authorization");
+    if (!bearer?.startsWith("Bearer ")) return reply({ error: "Sign in required." }, 401);
+    const db = supplierPortalDb();
+    const { data: auth, error: authError } = await db.auth.getUser(bearer.slice(7));
+    if (authError || !auth.user?.email) return reply({ error: "Sign in required." }, 401);
+    const body = await request.json();
+    const { tenantId, scarId, recipientEmail, recipientName, planDueDate } = body;
+    if (typeof tenantId !== "string" || !uuid.test(tenantId) || typeof scarId !== "string" || !uuid.test(scarId) ||
+      typeof recipientEmail !== "string" || recipientEmail.length > 254 ||
+      (recipientName != null && (typeof recipientName !== "string" || recipientName.length > 200)) ||
+      (planDueDate != null && (typeof planDueDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(planDueDate)))) {
+      return reply({ error: "Valid SCAR, company, recipient and deadline required." }, 400);
+    }
+    const apiKey = process.env.RESEND_API_KEY;
+    const from = process.env.RESEND_FROM_EMAIL;
+    const origin = portalSiteOrigin();
+    if (!apiKey || !from) return reply({ error: "Supplier email delivery is not configured." }, 503);
+    const token = randomPortalToken();
+    const { data: invitation, error } = await db.rpc("qualisphere_scar_prepare_invitation", {
+      p_tenant_id: tenantId, p_scar_id: scarId, p_actor: auth.user.email,
+      p_recipient_email: recipientEmail, p_recipient_name: recipientName || null,
+      p_plan_due_date: planDueDate || null, p_token_digest: portalDigest(token),
+    });
+    if (error || !invitation?.challenge_id) {
+      // Database errors can contain internal details. Do not return them to callers.
+      return reply({ error: "Invitation not prepared. Verify your assignment, permissions, supplier, deadline and resend interval." }, 403);
+    }
+    // Fragment is not sent in the initial HTTP request or Referrer. The recipient
+    // explicitly exchanges this one-time credential on the portal.
+    const link = origin + "/supplier-portal#invite=" + token;
+    let sent = false;
+    try {
+      const result = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json", "Idempotency-Key": "scar-invite-" + invitation.challenge_id },
+        body: JSON.stringify({ from, to: [invitation.recipient],
+          subject: "QualiSphere — Supplier Corrective Action Request",
+          text: invitation.company_name + " has assigned SCAR " + (invitation.scar_number || "") +
+            " to you.\n\nResponse due: " + (invitation.plan_due_date || "See SCAR") +
+            "\n\nOpen the secure supplier portal: " + link + "\n\nThis link expires in 24 hours and can only be used once." }),
+      });
+      sent = result.ok;
+    } catch { sent = false; }
+    const delivery = await db.rpc("qualisphere_scar_invitation_delivery", { p_challenge_id: invitation.challenge_id, p_sent: sent });
+    return reply({ issued: true, delivered: sent, deliveryRecorded: !delivery.error,
+      message: sent ? "Supplier invitation sent." : "SCAR issued, but email delivery failed. Retry the invitation after one minute." });
+  } catch {
+    return reply({ error: "Supplier invitation service unavailable." }, 503);
+  }
+}
