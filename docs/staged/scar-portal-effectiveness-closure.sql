@@ -343,7 +343,7 @@ alter table qualisphere_supplier_portal.closure_write_context enable row level s
 revoke all on qualisphere_supplier_portal.closure_write_context from public,anon,authenticated,service_role;
 
 create or replace function qualisphere_supplier_portal.guard_portal_scar_register()
-returns trigger language plpgsql security definer set search_path='' as $
+returns trigger language plpgsql security definer set search_path='' as $$
 declare c qualisphere_supplier_portal.scar_cases;
 begin
  select * into c from qualisphere_supplier_portal.scar_cases sc where sc.scar_id=old.id and sc.tenant_id=old.tenant_id
@@ -359,7 +359,7 @@ begin
    raise exception 'Use the assigned SCAR workflow. Direct status or closure changes are prohibited.' using errcode='42501';
  end if;
  return new;
-end $;
+end $$;
 revoke all on function qualisphere_supplier_portal.guard_portal_scar_register() from public,anon,authenticated,service_role;
 create trigger scar_portal_register_guard before update or delete on public.scars for each row execute function qualisphere_supplier_portal.guard_portal_scar_register();
 
@@ -485,7 +485,7 @@ $$;
 
 
 create or replace function public.qualisphere_supplier_session_view(p_session_digest text)
-returns jsonb language sql stable security definer set search_path='' as $
+returns jsonb language sql stable security definer set search_path='' as $$
  select jsonb_build_object('scar_number',s.scar_number,'company_name',t.company_name,'supplier_name',s.supplier_name,
  'title',s.title,'description',coalesce(nullif(trim(s.description),''),nullif(trim(s.issue_summary),''),nullif(trim(s.issue_description),'')),
  'severity',s.severity,'stage',c.stage,'plan_due_date',c.plan_due_date,
@@ -498,7 +498,7 @@ returns jsonb language sql stable security definer set search_path='' as $
  where se.token_digest=p_session_digest and se.revoked_at is null and se.expires_at>now()
  and exists(select 1 from public.scar_permission_activation a where a.tenant_id=c.tenant_id)
  and exists(select 1 from public.tenant_module_access m where m.tenant_id=c.tenant_id and m.module_code='scar' and m.is_enabled)
-$;
+$$;
 
 
 revoke all on function public.qualisphere_scar_assign_finalization(uuid,uuid,text,integer,text,date,text,text),

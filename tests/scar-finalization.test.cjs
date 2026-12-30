@@ -70,3 +70,19 @@ test('supplier projection includes only explicit feedback and no internal findin
  assert.match(projection,/d.supplier_feedback feedback/);
  assert.doesNotMatch(projection,/internal_notes|reviewed_by|v\.findings|d\.comments|verification_attachments/);
 });
+
+test('staged migration has paired PostgreSQL dollar quotes and exact privilege signatures',()=>{
+ const definitions=[...sql.matchAll(/create or replace function\s+([\w.]+)\(([\s\S]*?)\)\s*returns\s/gi)];
+ assert.equal(definitions.length,16);
+ for (let i=0;i<definitions.length;i++){
+  const d=definitions[i];
+  const body=sql.slice(d.index,definitions[i+1]?.index??sql.length);
+  assert.match(body,/\bas \$\$/i,d[1]+' missing opening dollar quote');
+  assert.match(body,/\$\$;/,d[1]+' missing closing dollar quote');
+  const signature=d[2].split(',').map(x=>x.trim().split(/\s+/).at(-1)).join(',');
+  assert.ok(sql.includes(d[1]+'('+signature+')'),d[1]+' privilege signature mismatch');
+ }
+ assert.doesNotMatch(sql,/\bas \$(?!\$)\s*$/im);
+ assert.doesNotMatch(sql,/(?<!\$)\$;\s*$/m);
+ assert.equal((sql.match(/\bas \$\$/g)||[]).length,(sql.match(/\$\$;/g)||[]).length);
+});
