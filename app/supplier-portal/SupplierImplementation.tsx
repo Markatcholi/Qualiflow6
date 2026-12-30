@@ -56,6 +56,7 @@ export default function SupplierImplementation({recipientEmail,onRefresh}:{recip
     </div>
     {busy&&!state&&<p>Loading implementation response…</p>}
     {state?.accepted_actions&&<div style={{background:"#f1f5f9",padding:12,borderRadius:6,marginTop:12}}><strong>Accepted Corrective Actions</strong><p style={{whiteSpace:"pre-wrap"}}>{state.accepted_actions}</p>{state.implementation_due_date&&<p><strong>Implementation due:</strong> {state.implementation_due_date}</p>}</div>}
+    {state?.stage==="implementation_pending"&&state.rework_feedback&&<div style={{background:"#fef3c7",padding:12,borderRadius:6,marginTop:12}}><strong>Additional Action Required</strong><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",marginBottom:0}}>{state.rework_feedback}</p></div>}
     {state?.stage==="implementation_pending"&&<div style={{display:"grid",gap:14,marginTop:16}}>
       {state.cycle>1&&<p style={{margin:0,background:"#fef3c7",borderRadius:6,padding:12}}>Revise and submit the implementation response for cycle {state.cycle}. Previous submissions and feedback remain read-only below.</p>}
       {SCAR_IMPLEMENTATION_FIELDS.map(({key,label})=><label key={key} style={{display:"grid",gap:6,fontWeight:600}}>

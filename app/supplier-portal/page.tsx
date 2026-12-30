@@ -8,7 +8,7 @@ type SupplierRecord = {
   scar_number: string | null; company_name: string; supplier_name: string | null;
   title: string | null; description: string | null; severity: string | null;
   stage: string; plan_due_date: string | null; implementation_due_date: string | null;
-  recipient_email: string;
+  recipient_email: string; closed_at?: string | null;
 };
 const labels: Record<string,string> = {
   plan_pending: "Corrective Action Plan Pending", plan_review: "Corrective Action Plan Under Review",
@@ -66,6 +66,7 @@ export default function SupplierPortalPage() {
       <p><strong>Supplier:</strong> {record.supplier_name||"—"}</p>
       <p><strong>Assigned Contact:</strong> {record.recipient_email}</p>
       <p><strong>Status:</strong> {labels[record.stage]||record.stage}</p>
+      {record.stage==="closed"&&record.closed_at&&<p><strong>Closed:</strong> {new Date(record.closed_at).toLocaleString()}</p>}
       <p><strong>Severity:</strong> {record.severity||"—"}</p>
       <p><strong>Plan Response Due:</strong> {record.plan_due_date||"—"}</p>
       {record.implementation_due_date&&<p><strong>Implementation Due:</strong> {record.implementation_due_date}</p>}

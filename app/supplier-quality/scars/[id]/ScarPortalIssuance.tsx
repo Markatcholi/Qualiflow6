@@ -2,12 +2,13 @@
 import { useEffect,useState } from "react";
 import ScarPortalPlanReview from "./ScarPortalPlanReview";
 import ScarPortalImplementationReview from "./ScarPortalImplementationReview";
+import ScarPortalFinalization from "./ScarPortalFinalization";
 import { supabase } from "../../../../lib/supabaseClient";
 import { fetchScarAccess, hasScarPermission, deniedScarAccess } from "../../../../lib/scarAccess";
 
 type PortalState = { owner_email: string | null; stage: string | null; plan_due_date: string | null;
   issued_at: string | null; recipient_email: string | null; recipient_name: string | null; delivery_status: string | null };
-export default function ScarPortalIssuance({scar}:{scar:any}){
+export default function ScarPortalIssuance({scar,onRecordRefresh,onPortalStage}:{scar:any;onRecordRefresh?:()=>Promise<void>;onPortalStage?:(stage:string|null)=>void}){
   const [access,setAccess]=useState(deniedScarAccess);
   const [state,setState]=useState<PortalState|null>(null);
   const [actor,setActor]=useState("");
@@ -26,10 +27,11 @@ export default function ScarPortalIssuance({scar}:{scar:any}){
       const [a,u]=await Promise.all([fetchScarAccess(tenantId),supabase.auth.getUser()]);
       const current=String(u.data.user?.email||"").toLowerCase();
       setAccess(a);setActor(current);
-      if(!a.enforced||!hasScarPermission(a,"scar.view")||!current)return;
+      if(!a.enforced||!hasScarPermission(a,"scar.view")||!current){onPortalStage?.(null);return;}
       const {data,error}=await supabase.rpc("qualisphere_scar_portal_internal_state",{p_tenant_id:tenantId,p_scar_id:scar.id});
       if(error||!data){setMessage("Unable to load SCAR portal state.");return;}
       setState(data);
+      onPortalStage?.(data.stage||null);
       setOwner(data.owner_email||"");
       setEmail(data.recipient_email||scar.assigned_supplier_contact||"");
       setName(data.recipient_name||"");
@@ -88,6 +90,9 @@ export default function ScarPortalIssuance({scar}:{scar:any}){
       <ScarPortalImplementationReview tenantId={tenantId} scarId={scar.id}
         canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)}
         onRefresh={load}/>}
+    {state?.issued_at&&state.stage&&["implementation_pending","implementation_review","effectiveness_pending","closure_review","closed"].includes(state.stage)&&
+      <ScarPortalFinalization tenantId={tenantId} scarId={scar.id} ownerEmail={state.owner_email} actor={actor} access={access}
+        onRefresh={async()=>{await load();await onRecordRefresh?.();}}/>}
     {message&&<p role="status">{message}</p>}
   </section>;
 }
