@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../../lib/supabaseClient";
+import { fetchScarAccess, hasScarPermission } from "../../../../lib/scarAccess";
 import {
   SectionCard,
   ActionToolbar,
@@ -34,6 +35,7 @@ export default function ScarDetailPage() {
   const [effectivenessVerification, setEffectivenessVerification] = useState("");
   const [status, setStatus] = useState("open");
   const [portalStage,setPortalStage]=useState<string|null>(null);
+  const [legacyCanEdit,setLegacyCanEdit]=useState(false);
 
   const fetchScar = async () => {
     const { data, error } = await supabase
@@ -48,7 +50,16 @@ export default function ScarDetailPage() {
       return;
     }
 
+    if(data&&window.localStorage.getItem("qualisphere_active_tenant_id")!==String(data.tenant_id||"")){setScar(null);setLegacyCanEdit(false);setLoading(false);return;}
     setScar(data);
+    setLegacyCanEdit(false);
+    if(data&&!data.portal_managed){
+      try{
+        const [access,actor]=await Promise.all([fetchScarAccess(data.tenant_id),supabase.auth.getUser()]);
+        const email=String(actor.data.user?.email||"").trim().toLowerCase();
+        setLegacyCanEdit(!access.enforced||hasScarPermission(access,"scar.own")&&(hasScarPermission(access,"scar.coordinate")||email===String(data.initiated_by||data.created_by||"").trim().toLowerCase()));
+      }catch{/* fail closed for SCAR writes */}
+    }
     setRootCause(data?.root_cause || "");
     setCorrectiveAction(data?.corrective_action || "");
     setSupplierResponse(data?.supplier_response || "");
@@ -74,7 +85,7 @@ export default function ScarDetailPage() {
   }, [id]);
 
   const saveScar = async () => {
-    if(portalStage)return;
+    if(portalStage||scar?.portal_managed||!legacyCanEdit)return;
     const { data: userData } = await supabase.auth.getUser();
     const userEmail = userData?.user?.email || "unknown";
 
@@ -108,7 +119,7 @@ export default function ScarDetailPage() {
   };
 
   const closeScar = async () => {
-    if(portalStage)return;
+    if(portalStage||scar?.portal_managed||!legacyCanEdit)return;
     if (!rootCause.trim()) {
       alert("Root cause is required before SCAR closure.");
       return;
@@ -165,8 +176,10 @@ export default function ScarDetailPage() {
     return <main style={{ padding: "24px", fontFamily: "Arial" }}>SCAR not found.</main>;
   }
 
-  const isClosed = scar.status === "closed" || portalStage === "closed";
-  const legacyLocked = isClosed || !!portalStage;
+  const portalManaged=scar.portal_managed===true||!!portalStage;
+  const stage=portalStage||(portalManaged?"draft":scar.status);
+  const isClosed = scar.status === "closed" || scar.scar_status==="closed" || portalStage === "closed";
+  const legacyLocked = isClosed || portalManaged || !legacyCanEdit;
 
   return (
     <main style={{ padding: "24px", fontFamily: "Arial" }}>
@@ -182,7 +195,7 @@ export default function ScarDetailPage() {
         <div>
           <h1>{scar.scar_number || "SCAR"} — {scar.title || "Untitled SCAR"}</h1>
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-            <StatusBadge status={portalStage || scar.status || "open"} />
+            <StatusBadge status={stage || "open"} />
             <StatusBadge status={scar.risk_level || "risk not set"} />
             <StatusBadge status={scar.severity || "severity not set"} />
           </div>
@@ -196,8 +209,8 @@ export default function ScarDetailPage() {
       </div>
 
 
-      <ScarPortalIssuance scar={scar} onRecordRefresh={fetchScar} onPortalStage={setPortalStage} />
-      {!portalStage&&<ModuleCoordinatorAssignment
+      {portalManaged&&<ScarPortalIssuance scar={scar} onRecordRefresh={fetchScar} onPortalStage={setPortalStage} />}
+      {!portalManaged&&legacyCanEdit&&<ModuleCoordinatorAssignment
         tenantId={scar.tenant_id}
         moduleCode="scar"
         entityType="scar"
@@ -220,7 +233,7 @@ export default function ScarDetailPage() {
           <FieldRow label="Linked NCMR" value={scar.linked_ncmr_number} />
           <FieldRow label="Severity" value={scar.severity} />
           <FieldRow label="Risk Level" value={scar.risk_level} />
-          <FieldRow label="Status" value={portalStage || scar.status} />
+          <FieldRow label="Status" value={stage} />
           <FieldRow label="Due Date" value={scar.due_date} />
           <FieldRow label="Initiated By" value={scar.initiated_by} />
           <FieldRow label="Initiated At" value={scar.initiated_at} />
@@ -238,8 +251,8 @@ export default function ScarDetailPage() {
         <FieldRow label="Issue Summary" value={scar.issue_summary} />
       </SectionCard>
 
-      {(!portalStage||!!supplierResponse)&&<SectionCard
-        title={portalStage?"Historical Supplier Response":"Supplier Response"}
+      {(!portalManaged||!!supplierResponse)&&<SectionCard
+        title={portalManaged?"Historical Supplier Response":"Supplier Response"}
         subtitle="Document supplier response before quality review and root cause assessment."
         defaultOpen={!supplierResponse}
       >
@@ -254,8 +267,8 @@ export default function ScarDetailPage() {
         </FormField>
       </SectionCard>}
 
-      {(!portalStage||!!rootCause||!!correctiveAction)&&<SectionCard
-        title={portalStage?"Historical Root Cause and Corrective Action":"Root Cause and Corrective Action"}
+      {(!portalManaged||!!rootCause||!!correctiveAction)&&<SectionCard
+        title={portalManaged?"Historical Root Cause and Corrective Action":"Root Cause and Corrective Action"}
         subtitle="Document root cause and supplier corrective action plan."
         defaultOpen={true}
       >
@@ -280,7 +293,7 @@ export default function ScarDetailPage() {
         </FormField>
       </SectionCard>}
 
-      {!portalStage?<SectionCard
+      {!portalManaged?<SectionCard
         title="Effectiveness Verification and Closure"
         subtitle="Verify effectiveness, update status, save progress, or close the SCAR."
         defaultOpen={true}

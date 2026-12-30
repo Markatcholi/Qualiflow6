@@ -2,6 +2,7 @@
 
 import { useEffect,useState } from "react";
 import { supabase } from "../../../../lib/supabaseClient";
+import { dispatchScarUpdate } from "../../../../lib/scarNotificationClient";
 import { SCAR_IMPLEMENTATION_TEXT_LIMIT, type InternalScarImplementationSubmission, type ScarImplementationState } from "../../../../lib/scarImplementation";
 import ScarImplementationSnapshot from "../../../components/ScarImplementationSnapshot";
 import ScarSubmittedEvidence from "./ScarSubmittedEvidence";
@@ -35,6 +36,7 @@ export default function ScarPortalImplementationReview({tenantId,scarId,canRevie
         p_supplier_feedback:feedback.trim()||null,p_internal_notes:notes.trim()||null,
       });
       if(error)throw error;
+      await dispatchScarUpdate(tenantId,scarId);
       setFeedback("");setNotes("");
       await load();await onRefresh();
     }catch(e:any){setMessage(e?.message||"Review could not be saved. Refresh the SCAR and try again.");}

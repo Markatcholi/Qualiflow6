@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
+import { fetchScarAccess, hasScarPermission } from "../../../lib/scarAccess";
 import { canSubmitAuditClosure, canApproveAuditClosure, fetchEligibleAuditClosureApprovers, submitAuditClosure, decideAuditClosureApproval, canManageAudit, canRespondToAuditFinding, canVerifyAuditFinding, createAuditFindingEscalation, decideAuditFindingVerification, deniedAuditAccess, deniedAuditEscalation, fetchAuditAccess, fetchAuditEscalationOptions, fetchEligibleAuditFindingOwners, hasAuditPermission, submitAuditFindingResponse } from "../../../lib/auditAccess";
 import {
   StatusBadge,
@@ -553,6 +554,7 @@ export default function AuditDetailPage() {
   const createScarFromFinding = async (finding: any) => {
     if (isLocked || !canEvaluateEscalation(finding) || (access.enforced && !escalationOptions.scar_allowed)) return alert("Assigned Finding Owner and SCAR access are required.");
     if (finding.linked_scar_id) return alert("This finding already has a linked SCAR.");
+    try{const destination=await fetchScarAccess(audit.tenant_id);if(destination.enforced&&!hasScarPermission(destination,"scar.create"))return alert("SCAR initiation permission required.");}catch{return alert("Unable to verify SCAR initiation permission.");}
 
     const confirmed = window.confirm(
       "Create a linked SCAR from this audit finding? This will auto-populate the SCAR with audit finding details."

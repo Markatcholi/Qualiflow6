@@ -2,6 +2,7 @@
 
 import {useEffect,useState} from "react";
 import {supabase} from "../../../../lib/supabaseClient";
+import {dispatchScarUpdate} from "../../../../lib/scarNotificationClient";
 import {hasScarPermission,type ScarAccess} from "../../../../lib/scarAccess";
 import {signatureMatches,needsSupplierRework,SCAR_FINALIZATION_TEXT_LIMIT,type ScarFinalizationState,type VerificationOutcome,type ClosureDecision,type ClosureReturnTarget,type FinalizationAssignment} from "../../../../lib/scarFinalization";
 import ScarVerificationEvidence,{type VerificationEvidenceStatus} from "./ScarVerificationEvidence";
@@ -112,7 +113,7 @@ function VerificationForm({tenantId,scarId,cycle,actor,onSaved}:{tenantId:string
    const {error}=await supabase.rpc("qualisphere_scar_complete_effectiveness",{p_tenant_id:tenantId,p_scar_id:scarId,p_cycle:cycle,p_verified_on:date,
     p_method:method.trim(),p_findings:findings.trim(),p_evidence_reference:reference.trim(),p_outcome:outcome,p_supplier_feedback:supplierReturn?feedback.trim():null,
     p_revised_due_date:supplierReturn?due:null,p_signature_email:signature.trim(),p_attested:attested});
-   if(error)throw error;await onSaved();
+   if(error)throw error;await dispatchScarUpdate(tenantId,scarId);await onSaved();
   }catch(e:any){setMessage(e?.message||"Verification could not be signed.");}
   finally{setBusy(false);}
  }
@@ -144,7 +145,7 @@ function ClosureForm({tenantId,scarId,cycle,verificationId,actor,onSaved}:{tenan
    const {error}=await supabase.rpc("qualisphere_scar_decide_closure",{p_tenant_id:tenantId,p_scar_id:scarId,p_cycle:cycle,p_verification_id:verificationId,p_decision:decision,
     p_comments:comments.trim()||null,p_return_to:decision==="returned"?returnTo:null,p_supplier_feedback:supplierReturn?feedback.trim():null,
     p_revised_due_date:supplierReturn?due:null,p_signature_email:signature.trim(),p_attested:attested});
-   if(error)throw error;await onSaved();
+   if(error)throw error;await dispatchScarUpdate(tenantId,scarId);await onSaved();
   }catch(e:any){setMessage(e?.message||"Closure decision could not be signed.");}
   finally{setBusy(false);}
  }
