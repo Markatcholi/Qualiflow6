@@ -4,6 +4,7 @@ import { useEffect,useState } from "react";
 import { supabase } from "../../../../lib/supabaseClient";
 import { SCAR_PLAN_TEXT_LIMIT, type InternalScarPlanSubmission, type ScarPlanState } from "../../../../lib/scarPlan";
 import ScarPlanSnapshot from "../../../components/ScarPlanSnapshot";
+import ScarSubmittedEvidence from "./ScarSubmittedEvidence";
 
 export default function ScarPortalPlanReview({tenantId,scarId,canReview,onRefresh}:{
   tenantId:string;scarId:string;canReview:boolean;onRefresh:()=>Promise<void>;
@@ -50,6 +51,7 @@ export default function ScarPortalPlanReview({tenantId,scarId,canReview,onRefres
     {state?.implementation_due_date&&<p><strong>Implementation due:</strong> {state.implementation_due_date}</p>}
     {state?.history.map(submission=><article key={submission.id} style={{border:"1px solid #e2e8f0",borderRadius:8,padding:16,marginTop:16}}>
       <ScarPlanSnapshot submission={submission}/>
+      <ScarSubmittedEvidence tenantId={tenantId} scarId={scarId} submissionId={submission.id}/>
       {submission.reviewed_by&&<p style={{fontSize:14}}><strong>Reviewed by:</strong> {submission.reviewed_by}</p>}
       {submission.internal_notes&&<div style={{background:"#f1f5f9",padding:12,borderRadius:6}}>
         <strong>Confidential internal review notes</strong><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",marginBottom:0}}>{submission.internal_notes}</p>

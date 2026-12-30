@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import SupplierPlan from "./SupplierPlan";
+import SupplierImplementation from "./SupplierImplementation";
 
 type SupplierRecord = {
   scar_number: string | null; company_name: string; supplier_name: string | null;
@@ -71,6 +72,8 @@ export default function SupplierPortalPage() {
       <h3>Supplier Issue</h3><p style={{whiteSpace:"pre-wrap"}}>{record.description||"—"}</p>
     </section>}
     {record&&<SupplierPlan key={record.scar_number+"|"+record.recipient_email} recipientEmail={record.recipient_email} onRefresh={load}/>}
+    {record&&["implementation_pending","implementation_review","effectiveness_pending","closure_review","closed"].includes(record.stage)&&
+      <SupplierImplementation key={record.scar_number+"|"+record.recipient_email+"|implementation"} recipientEmail={record.recipient_email} onRefresh={load}/>}
     {busy&&!invite&&!record&&<p>Loading…</p>}
     {message&&<p role="status">{message}</p>}
   </main>;

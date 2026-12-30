@@ -2,6 +2,7 @@
 
 import { useEffect,useState } from "react";
 import ScarPlanSnapshot from "../components/ScarPlanSnapshot";
+import SupplierEvidence,{type EvidenceStatus} from "./SupplierEvidence";
 import { emptyScarPlan, SCAR_PLAN_FIELDS, SCAR_PLAN_TEXT_LIMIT, planIsComplete, type ScarPlanResponse, type ScarPlanState } from "../../lib/scarPlan";
 
 export default function SupplierPlan({recipientEmail,onRefresh}:{recipientEmail:string;onRefresh:()=>Promise<void>}) {
@@ -11,6 +12,7 @@ export default function SupplierPlan({recipientEmail,onRefresh}:{recipientEmail:
   const [attested,setAttested]=useState(false);
   const [busy,setBusy]=useState(true);
   const [message,setMessage]=useState("");
+  const [evidence,setEvidence]=useState<EvidenceStatus>({ready:0,pending:0,available:false,busy:true});
   async function load() {
     setBusy(true);
     try {
@@ -28,7 +30,7 @@ export default function SupplierPlan({recipientEmail,onRefresh}:{recipientEmail:
   useEffect(()=>{void load();},[recipientEmail]);
   async function write(action:"save"|"submit"){
     if(busy||!state||state.stage!=="plan_pending")return;
-    if(action==="submit"&&(!planIsComplete(response)||!signer.trim()||!attested))return;
+    if(action==="submit"&&(!planIsComplete(response)||!signer.trim()||!attested||!evidence.available||evidence.busy||evidence.pending>0))return;
     setBusy(true);setMessage("");
     try{
       const result=await fetch("/supplier-portal/plan",{method:"POST",headers:{"Content-Type":"application/json"},
@@ -61,6 +63,7 @@ export default function SupplierPlan({recipientEmail,onRefresh}:{recipientEmail:
           <input type="date" value={response[key]} onChange={e=>setResponse(v=>({...v,[key]:e.target.value}))} disabled={busy} style={field}/>:
           <textarea rows={5} maxLength={SCAR_PLAN_TEXT_LIMIT} value={response[key]} onChange={e=>setResponse(v=>({...v,[key]:e.target.value}))} disabled={busy} style={field}/>}
       </label>)}
+      <SupplierEvidence key={"plan-"+state.cycle} phase="plan" cycle={state.cycle} editable disabled={busy} onStatus={setEvidence}/>
       <div style={{borderTop:"1px solid #e2e8f0",paddingTop:14,display:"grid",gap:10}}>
         <h3 style={{margin:0}}>Electronic Submission</h3>
         <p style={{margin:0}}>Signed in as {recipientEmail}. Submitting locks this plan and sends it to the issuing company's SCAR owner for review.</p>
@@ -72,13 +75,14 @@ export default function SupplierPlan({recipientEmail,onRefresh}:{recipientEmail:
       </div>
       <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
         <button disabled={busy} onClick={()=>write("save")} style={secondary}>Save Draft</button>
-        <button disabled={busy||!planIsComplete(response)||!signer.trim()||!attested} onClick={()=>write("submit")} style={primary}>Submit Signed Plan</button>
+        <button disabled={busy||!planIsComplete(response)||!signer.trim()||!attested||!evidence.available||evidence.busy||evidence.pending>0} onClick={()=>write("submit")} style={primary}>Submit Signed Plan</button>
       </div>
     </div>}
     {state?.stage==="plan_review"&&<p>Plan submitted. Awaiting review by the issuing company.</p>}
     {state&&["implementation_pending","implementation_review","effectiveness_pending","closure_review","closed"].includes(state.stage)&&<p>Corrective action plan accepted. The submitted plan is read-only.</p>}
     {state?.history.map(submission=><article key={submission.id} style={{border:"1px solid #e2e8f0",borderRadius:8,padding:16,marginTop:16}}>
       <ScarPlanSnapshot submission={submission}/>
+      <SupplierEvidence phase="plan" cycle={submission.cycle}/>
     </article>)}
     {message&&<p role="status">{message}</p>}
   </section>;

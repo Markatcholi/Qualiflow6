@@ -1,6 +1,7 @@
 "use client";
 import { useEffect,useState } from "react";
 import ScarPortalPlanReview from "./ScarPortalPlanReview";
+import ScarPortalImplementationReview from "./ScarPortalImplementationReview";
 import { supabase } from "../../../../lib/supabaseClient";
 import { fetchScarAccess, hasScarPermission, deniedScarAccess } from "../../../../lib/scarAccess";
 
@@ -83,6 +84,10 @@ export default function ScarPortalIssuance({scar}:{scar:any}){
     {state?.issued_at&&<ScarPortalPlanReview tenantId={tenantId} scarId={scar.id}
       canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)}
       onRefresh={load}/>}
+    {state?.issued_at&&state.stage&&["implementation_pending","implementation_review","effectiveness_pending","closure_review","closed"].includes(state.stage)&&
+      <ScarPortalImplementationReview tenantId={tenantId} scarId={scar.id}
+        canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)}
+        onRefresh={load}/>}
     {message&&<p role="status">{message}</p>}
   </section>;
 }
