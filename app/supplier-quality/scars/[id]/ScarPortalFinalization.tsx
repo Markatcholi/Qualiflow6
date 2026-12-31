@@ -34,7 +34,7 @@ export default function ScarPortalFinalization({tenantId,scarId,ownerEmail,actor
   {busy&&!state&&<p>Loading verification and closure…</p>}
   {state?.stage==="effectiveness_pending"&&<section style={section}>
    <h4 style={{margin:0}}>Effectiveness Verification — Cycle {state.effectiveness_cycle}</h4>
-   <p style={{margin:"6px 0"}}><strong>Assigned Verifier:</strong> {state.effectiveness_owner_email||"Not assigned"} | <strong>Due:</strong> {state.effectiveness_due_date||"Not assigned"}</p>
+   <p style={{margin:"6px 0"}}><strong>Assigned Verifier:</strong> {state.effectiveness_owner_email||"Not assigned"} | <strong>Due:</strong> {state.effectiveness_due_date||"Not set"}</p>
    {canManage&&<Assignment key={"verification"+state.effectiveness_cycle+"|"+state.effectiveness_owner_email+"|"+state.effectiveness_due_date}
     tenantId={tenantId} scarId={scarId} assignment="effectiveness" cycle={state.effectiveness_cycle} currentEmail={state.effectiveness_owner_email} dueDate={state.effectiveness_due_date} onSaved={changed}/>}
    {canVerify?<VerificationForm key={state.effectiveness_cycle} tenantId={tenantId} scarId={scarId} cycle={state.effectiveness_cycle} actor={actor} onSaved={changed}/>:
@@ -52,12 +52,12 @@ export default function ScarPortalFinalization({tenantId,scarId,ownerEmail,actor
   </article>)}
   {state?.stage==="closure_review"&&<section style={section}>
    <h4 style={{margin:0}}>Closure Approval — Cycle {state.closure_cycle}</h4>
-   <p style={{margin:"6px 0"}}><strong>Assigned Approver:</strong> {state.closure_approver_email||"Not assigned"} | <strong>Due:</strong> {state.closure_due_date||"Not assigned"}</p>
+   <p style={{margin:"6px 0"}}><strong>Assigned Approver:</strong> {state.closure_approver_email||"Not assigned"} | <strong>Due:</strong> {state.closure_due_date||"Not set"}</p>
    {current&&<p style={{background:"#dcfce7",padding:10,borderRadius:6}}>Current effectiveness verification is signed as effective. Review the implementation and verification history before deciding closure.</p>}
    {canManage&&<Assignment key={"closure"+state.closure_cycle+"|"+state.closure_approver_email+"|"+state.closure_due_date} tenantId={tenantId} scarId={scarId}
     assignment="closure" cycle={state.closure_cycle} currentEmail={state.closure_approver_email} dueDate={state.closure_due_date} onSaved={changed}/>}
    {canApprove&&current?<ClosureForm key={state.closure_cycle} tenantId={tenantId} scarId={scarId} cycle={state.closure_cycle} verificationId={current.id} actor={actor} onSaved={changed}/>:
-    <p style={{color:"#475569"}}>Only the assigned independent SCAR Approver can approve or return this record.</p>}
+    <p style={{color:"#475569"}}>Only the assigned employee with SCAR closure approval permission can approve or return this record.</p>}
   </section>}
   {state?.closure_decisions.map(d=><article key={d.id} style={section}>
    <h4 style={{margin:0}}>Closure Decision {d.cycle} — {d.decision==="approved"?"Approved":"Returned"}</h4>
@@ -86,12 +86,12 @@ function Assignment({tenantId,scarId,assignment,cycle,currentEmail,dueDate,onSav
   finally{setBusy(false);}
  }
  return <details style={{border:"1px solid #e2e8f0",padding:12,borderRadius:8,marginTop:10}}>
-  <summary style={{cursor:"pointer",fontWeight:600}}>{currentEmail?"Reassign":"Assign"} {assignment==="effectiveness"?"Effectiveness Verifier":"Independent Closure Approver"}</summary>
+  <summary style={{cursor:"pointer",fontWeight:600}}>{currentEmail?"Set due date or reassign":"Assign"} {assignment==="effectiveness"?"Effectiveness Verification":"Closure Approval"}</summary>
   <div style={{display:"grid",gap:10,marginTop:12}}>
    <label>Employee Email<input type="email" value={email} disabled={busy} onChange={e=>setEmail(e.target.value)} style={field}/></label>
    <label>Due Date<input type="date" value={due} disabled={busy} onChange={e=>setDue(e.target.value)} style={field}/></label>
    <label>Assignment Reason<input value={reason} maxLength={1000} disabled={busy} onChange={e=>setReason(e.target.value)} style={field}/></label>
-   {assignment==="closure"&&<span style={{fontSize:13,color:"#475569"}}>Approver must be an eligible employee independent of the owner, verifier and current accepted-response reviewers.</span>}
+   {assignment==="closure"&&<span style={{fontSize:13,color:"#475569"}}>The SCAR Owner may approve closure or delegate it to another eligible employee.</span>}
    <button disabled={busy||!email.trim()||!due||!reason.trim()} onClick={assign} style={{...button,justifySelf:"start"}}>Save Assignment</button>
    {message&&<p role="status">{message}</p>}
   </div>

@@ -3,12 +3,12 @@ export type ClosureDecision="approved"|"returned";
 export type ClosureReturnTarget="implementation"|"effectiveness";
 export type FinalizationAssignment="effectiveness"|"closure";
 export type VerificationRecord={
- id:string;cycle:number;implementation_submission_id:string;assigned_due_date:string;verifier_email:string;verified_on:string;
+ id:string;cycle:number;implementation_submission_id:string;assigned_due_date:string|null;verifier_email:string;verified_on:string;
  method:string;findings:string;evidence_reference:string;outcome:VerificationOutcome;supplier_feedback:string|null;
  revised_implementation_due_date:string|null;signed_by:string;signature_meaning:string;signed_at:string;
 };
 export type ClosureDecisionRecord={
- id:string;cycle:number;verification_id:string;assigned_due_date:string;approver_email:string;decision:ClosureDecision;
+ id:string;cycle:number;verification_id:string;assigned_due_date:string|null;approver_email:string;decision:ClosureDecision;
  comments:string|null;return_to:ClosureReturnTarget|null;supplier_feedback:string|null;revised_implementation_due_date:string|null;
  signed_by:string;signature_meaning:string;signed_at:string;
 };
