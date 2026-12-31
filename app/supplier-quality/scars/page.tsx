@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { supabase } from "../../../lib/supabaseClient";
 import { fetchScarAccess, hasScarPermission } from "../../../lib/scarAccess";
+import { scarIssueDescription, scarIssuePreview } from "../../../lib/scarIssue";
 
 export default function SupplierQualityScarsPage() {
   const [scars, setScars] = useState<any[]>([]);
@@ -99,7 +100,7 @@ export default function SupplierQualityScarsPage() {
               <tr>
                 <th style={thStyle}>SCAR Number</th>
                 <th style={thStyle}>Supplier</th>
-                <th style={thStyle}>Title</th>
+                <th style={thStyle}>Description</th>
                 <th style={thStyle}>Status</th>
                 <th style={thStyle}>Risk</th>
                 <th style={thStyle}>Due Date</th>
@@ -112,7 +113,7 @@ export default function SupplierQualityScarsPage() {
                 <tr key={scar.id}>
                   <td style={tdStyle}>{scar.scar_number || "SCAR-PENDING"}</td>
                   <td style={tdStyle}>{scar.supplier_name || "N/A"}</td>
-                  <td style={tdStyle}>{scar.title || "Untitled SCAR"}</td>
+                  <td style={{...tdStyle,maxWidth:360,overflowWrap:"anywhere"}} title={scarIssueDescription(scar)}>{scarIssuePreview(scarIssueDescription(scar)) || "N/A"}</td>
                   <td style={tdStyle}>{scar.status || "open"}</td>
                   <td style={tdStyle}>{scar.risk_level || "N/A"}</td>
                   <td style={tdStyle}>{scar.due_date || "N/A"}</td>
