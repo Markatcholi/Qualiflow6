@@ -11,7 +11,7 @@
 
 | ID | Test | Expected result |
 |---|---|---|
-| SG-01 | Read/create via register as viewer, unauthorized employee, renamed custom creator and authorized creator; try direct REST insert and cross-company supplier/NCMR/Audit link. | Stable permissions and tenant boundary, no role-name authorization; only same-company authorized draft creation. |
+| SG-01 | Read/create via register as viewer, unauthorized employee, renamed custom creator and authorized creator; confirm one required description and no manual title, then try direct REST insert and cross-company supplier/NCMR/Audit link. | Stable permissions and tenant boundary, no role-name authorization; only same-company authorized draft creation. |
 | SG-02 | Initiate linked SCAR from NCMR and Audit; attempt with missing destination create permission; select supplier on draft and change it before issuance. | Draft only, no email sent; unauthorized initiation fails, former contact cleared, no copied supplier response. |
 | SG-03 | Direct PATCH status, root cause, supplier response, supplier linkage, tenant, identity, closed flag or DELETE on new portal draft and issued SCAR. | Denied even before assignment, after issuance, and after closure; legacy open/closed behavior separately verified. |
 | SG-04 | Create draft, assign eligible owner manually; reject wrong-company, inactive or non-owner email; check workspace ownership task and authorized reassignment. | Correct one actionable task; role/tenant/assignment enforced, no generic task reassign. |

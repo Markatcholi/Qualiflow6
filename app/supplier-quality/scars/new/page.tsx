@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../../../lib/supabaseClient";
 import { fetchScarAccess, hasScarPermission } from "../../../../lib/scarAccess";
+import { buildScarIssueFields } from "../../../../lib/scarIssue";
 
 export default function NewScarPage() {
   const router = useRouter();
@@ -19,7 +20,6 @@ export default function NewScarPage() {
   const [supplierName, setSupplierName] = useState("");
   const [linkedNcmrId, setLinkedNcmrId] = useState("");
   const [linkedNcmrNumber, setLinkedNcmrNumber] = useState("");
-  const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [severity, setSeverity] = useState("major");
   const [riskLevel, setRiskLevel] = useState("medium");
@@ -66,7 +66,6 @@ export default function NewScarPage() {
       if ((ncmr.supplier_id || "") !== supplierId) setAssignedSupplierContact("");
       setSupplierId(ncmr.supplier_id || "");
       setSupplierName(ncmr.supplier_name || "");
-      setTitle(`SCAR for ${ncmr.ncmr_number || ncmr.title}`);
       setDescription(ncmr.issue_description || ncmr.title || "");
       setSeverity(ncmr.severity || "major");
     }
@@ -75,7 +74,8 @@ export default function NewScarPage() {
   const createScar = async () => {
     if(!allowed||!tenantId||busy||window.localStorage.getItem("qualisphere_active_tenant_id")!==tenantId)return;
     if (!supplierId) return alert("Supplier is required.");
-    if (!title.trim()) return alert("SCAR title is required.");
+    const issue = buildScarIssueFields(description);
+    if (!issue) return alert("Description is required.");
     const contactEmail = assignedSupplierContact.trim().toLowerCase();
     if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) return alert("Enter a valid supplier contact email.");
 
@@ -92,11 +92,9 @@ export default function NewScarPage() {
         supplier_name: supplierName,
         linked_ncmr_id: linkedNcmrId || null,
         linked_ncmr_number: linkedNcmrNumber || null,
-        title,
-        description,
+        ...issue,
         severity,
         risk_level: riskLevel,
-        issue_summary: description,
         assigned_supplier_contact: contactEmail || null,
         due_date: dueDate || null,
         response_due_date: dueDate || null,
@@ -155,8 +153,7 @@ export default function NewScarPage() {
 
       <section style={sectionStyle}>
         <h2>SCAR Details</h2>
-        <Field label="Title"><input value={title} onChange={(e) => setTitle(e.target.value)} style={inputStyle} /></Field>
-        <Field label="Issue Summary / Description"><textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={5} style={textareaStyle} /></Field>
+        <Field label="Description"><textarea required value={description} onChange={(e) => setDescription(e.target.value)} rows={5} style={textareaStyle} /></Field>
         <Field label="Severity">
           <select value={severity} onChange={(e) => setSeverity(e.target.value)} style={inputStyle}>
             <option value="minor">Minor</option><option value="major">Major</option><option value="critical">Critical</option>

@@ -61,7 +61,7 @@ export default function SupplierPortalPage() {
     {invite&&!record&&<section style={card}><h2>Open Supplier Corrective Action Request</h2>
       <button disabled={busy} onClick={signIn} style={button}>{busy?"Verifying…":"Open Assigned SCAR"}</button></section>}
     {record&&<section style={card}>
-      <h2>{record.scar_number||"SCAR"} — {record.title||"Supplier Corrective Action Request"}</h2>
+      <h2>{record.scar_number||"SCAR"}</h2>
       <p><strong>Issuing Company:</strong> {record.company_name}</p>
       <p><strong>Supplier:</strong> {record.supplier_name||"—"}</p>
       <p><strong>Assigned Contact:</strong> {record.recipient_email}</p>
@@ -70,7 +70,7 @@ export default function SupplierPortalPage() {
       <p><strong>Severity:</strong> {record.severity||"—"}</p>
       <p><strong>Plan Response Due:</strong> {record.plan_due_date||"—"}</p>
       {record.implementation_due_date&&<p><strong>Implementation Due:</strong> {record.implementation_due_date}</p>}
-      <h3>Supplier Issue</h3><p style={{whiteSpace:"pre-wrap"}}>{record.description||"—"}</p>
+      <h3>Supplier Issue</h3><p style={{whiteSpace:"pre-wrap"}}>{record.description?.trim()||record.title?.trim()||"—"}</p>
     </section>}
     {record&&<SupplierPlan key={record.scar_number+"|"+record.recipient_email} recipientEmail={record.recipient_email} onRefresh={load}/>}
     {record&&["implementation_pending","implementation_review","effectiveness_pending","closure_review","closed"].includes(record.stage)&&

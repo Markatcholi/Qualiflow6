@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../../lib/supabaseClient";
 import { fetchScarAccess, hasScarPermission } from "../../../../lib/scarAccess";
+import { scarIssueDescription, distinctScarIssueSummary, scarIssuePreview } from "../../../../lib/scarIssue";
 import {
   SectionCard,
   ActionToolbar,
@@ -178,6 +179,8 @@ export default function ScarDetailPage() {
 
   const portalManaged=scar.portal_managed===true||!!portalStage;
   const stage=portalStage||(portalManaged?"draft":scar.status);
+  const issueDescription=scarIssueDescription(scar);
+  const historicalSummary=distinctScarIssueSummary(scar);
   const isClosed = scar.status === "closed" || scar.scar_status==="closed" || portalStage === "closed";
   const legacyLocked = isClosed || portalManaged || !legacyCanEdit;
 
@@ -193,7 +196,7 @@ export default function ScarDetailPage() {
         }}
       >
         <div>
-          <h1>{scar.scar_number || "SCAR"} — {scar.title || "Untitled SCAR"}</h1>
+          <h1>{scar.scar_number || "SCAR"}{!portalManaged && scar.title && scar.title.trim()!==scarIssuePreview(issueDescription) ? ` — ${scar.title}` : ""}</h1>
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
             <StatusBadge status={stage || "open"} />
             <StatusBadge status={scar.risk_level || "risk not set"} />
@@ -244,11 +247,11 @@ export default function ScarDetailPage() {
 
       <SectionCard
         title="Supplier Issue"
-        subtitle="Original supplier issue summary and description that triggered the SCAR."
+        subtitle="Original supplier issue that triggered the SCAR."
         defaultOpen={true}
       >
-        <FieldRow label="Description" value={scar.description} />
-        <FieldRow label="Issue Summary" value={scar.issue_summary} />
+        <FieldRow label="Description" value={issueDescription} />
+        {historicalSummary&&<FieldRow label="Issue Summary" value={historicalSummary} />}
       </SectionCard>
 
       {(!portalManaged||!!supplierResponse)&&<SectionCard
