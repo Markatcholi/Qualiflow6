@@ -165,7 +165,7 @@ export default function NewScarPage() {
           </select>
         </Field>
         <Field label="Supplier Contact Email"><input type="email" autoComplete="off" value={assignedSupplierContact} onChange={(e) => setAssignedSupplierContact(e.target.value)} style={inputStyle} /></Field>
-        <Field label="Response Due Date"><input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} style={inputStyle} /></Field>
+        <Field label={portalEnabled?"Initial Response Due By":"Response Due Date"}><input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} style={inputStyle} /></Field>
         <button disabled={busy} onClick={createScar}>Create SCAR</button>
       </section>
     </main>

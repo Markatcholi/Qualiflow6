@@ -6,10 +6,7 @@ import SupplierV2Response from "./SupplierV2Response";
 import SupplierV2Effectiveness from "./SupplierV2Effectiveness";
 import SupplierV2Delivery from "./SupplierV2Delivery";
 import SupplierV2Finalization from "./SupplierV2Finalization";
-import {V2_FINALIZATION_LABELS} from "../../lib/scarV2Finalization";
-import {V2_DELIVERY_LABELS} from "../../lib/scarV2Delivery";
-import {V2_EFFECTIVENESS_LABELS} from "../../lib/scarV2Effectiveness";
-import { V2_STAGE_LABELS } from "../../lib/scarV2Response";
+import {scarStageLabel} from "../../lib/scarWorkflowPresentation";
 import SupplierImplementation from "./SupplierImplementation";
 import { scarRecoveryReference, validScarRecoveryRequest, SCAR_RECOVERY_MESSAGE, scarReturnLink } from "../../lib/scarReturnAccess";
 
@@ -17,16 +14,8 @@ type SupplierRecord = {
   scar_number: string | null; company_name: string; supplier_name: string | null;
   title: string | null; description: string | null; severity: string | null;
   stage: string; workflow_version?: number; initial_response_due_date?: string | null; investigation_due_date?: string | null; plan_due_date: string | null; implementation_due_date: string | null;
+  current_supplier_deadline?:string|null; supplier_action_pending?:boolean; supplier_overdue?:boolean; effectiveness_due_date?:string|null;
   recipient_email: string; closed_at?: string | null; recovery_reference?: string | null;
-};
-const labels: Record<string,string> = {
-  ...V2_STAGE_LABELS,
-  ...V2_EFFECTIVENESS_LABELS,
-  ...V2_DELIVERY_LABELS,
-  ...V2_FINALIZATION_LABELS,
-  plan_pending: "Corrective Action Plan Pending", plan_review: "Corrective Action Plan Under Review",
-  implementation_pending: "Implementation Pending", implementation_review: "Implementation Under Review",
-  effectiveness_pending: "Effectiveness Verification", closure_review: "Closure Review", closed: "Closed",
 };
 export default function SupplierPortalPage() {
   const [invite,setInvite]=useState("");
@@ -109,11 +98,10 @@ export default function SupplierPortalPage() {
       <p><strong>Issuing Company:</strong> {record.company_name}</p>
       <p><strong>Supplier:</strong> {record.supplier_name||"—"}</p>
       <p><strong>Assigned Contact:</strong> {record.recipient_email}</p>
-      <p><strong>Status:</strong> {labels[record.stage]||record.stage}</p>
+      <p><strong>Status:</strong> {scarStageLabel(record.stage)}</p>
       {record.stage==="closed"&&record.closed_at&&<p><strong>Closed:</strong> {new Date(record.closed_at).toLocaleString()}</p>}
       <p><strong>Severity:</strong> {record.severity||"—"}</p>
-      {record.workflow_version===2?<><p><strong>Initial Response Due By:</strong> {record.initial_response_due_date||"—"}</p>{record.investigation_due_date&&<p><strong>Investigation Due By:</strong> {record.investigation_due_date}</p>}</>:<p><strong>Plan Response Due:</strong> {record.plan_due_date||"—"}</p>}
-      {record.implementation_due_date&&<p><strong>Implementation Due:</strong> {record.implementation_due_date}</p>}
+      {record.workflow_version===2?record.supplier_action_pending?<p><strong>Current Supplier Due By:</strong> {record.current_supplier_deadline||"Not set"} {record.supplier_overdue&&<strong style={{color:"#b91c1c"}}> · Overdue</strong>}</p>:record.stage!=="closed"&&<p>No supplier action is currently required.</p>:<><p><strong>Plan Response Due:</strong> {record.plan_due_date||"—"}</p>{record.implementation_due_date&&<p><strong>Implementation Due:</strong> {record.implementation_due_date}</p>}</>}
       <h3>Supplier Issue</h3><p style={{whiteSpace:"pre-wrap"}}>{record.description?.trim()||record.title?.trim()||"—"}</p>
       {scarRecoveryReference(record.recovery_reference)&&<button onClick={copyReturnLink}>Copy SCAR Return Link</button>}
     </section>}

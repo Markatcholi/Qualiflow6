@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../../../lib/supabaseClient";
+import {fetchScarAccess,hasScarPermission} from "../../../lib/scarAccess";
+import {isScarV2Metrics,type ScarV2Metrics} from "../../../lib/scarWorkflowPresentation";
+import ScarV2MetricsPanel from "../../components/ScarV2Metrics";
 
 type SupplierRiskRow = {
   id: string;
@@ -24,30 +27,46 @@ type SupplierRiskRow = {
 };
 
 export default function ScarSupplierGovernanceDashboardPage() {
+  const [metrics,setMetrics]=useState<ScarV2Metrics|null>(null);
+  const [accessError,setAccessError]=useState("");
+  const [canRecalculate,setCanRecalculate]=useState(false);
   const [suppliers, setSuppliers] = useState<SupplierRiskRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [riskFilter, setRiskFilter] = useState("all");
   const [search, setSearch] = useState("");
 
   const fetchSupplierRiskDashboard = async () => {
-    setLoading(true);
-
-    const { data, error } = await supabase
-      .from("supplier_risk_dashboard")
-      .select("*")
-      .order("supplier_risk_score", { ascending: false });
-
-    if (error) {
-      alert(error.message);
-      setLoading(false);
-      return;
-    }
-
-    setSuppliers(data || []);
-    setLoading(false);
+    setLoading(true);setAccessError("");setMetrics(null);setSuppliers([]);setCanRecalculate(false);
+    try{
+      const tenantId=window.localStorage.getItem("qualisphere_active_tenant_id")||"";
+      const access=await fetchScarAccess(tenantId);
+      if(access.enforced&&!hasScarPermission(access,"scar.view"))throw new Error("SCAR view permission required.");
+      // Scope view queries to supplier IDs from the current tenant; never display
+      // records from another company or use stale public SCAR counts for portal cases.
+      const ids=await supabase.from("suppliers").select("id").eq("tenant_id",tenantId);
+      if(ids.error)throw ids.error;
+      const supplierIds=(ids.data||[]).map(r=>r.id);
+      const rows:SupplierRiskRow[]=[];
+      for(let i=0;i<supplierIds.length;i+=100){
+        const {data,error}=await supabase.from("supplier_risk_dashboard").select("*").in("id",supplierIds.slice(i,i+100));
+        if(error)throw error;rows.push(...(data||[]));
+      }
+      let resolved=rows;
+      if(access.enforced){
+        const summary=await supabase.rpc("qualisphere_scar_v2_metrics",{p_tenant_id:tenantId});
+        if(summary.error||!isScarV2Metrics(summary.data))throw new Error("Unable to load authoritative SCAR performance metrics.");
+        setMetrics(summary.data);
+        const counts=new Map(summary.data.supplier_counts.map(c=>[c.id,c]));
+        if(rows.some(row=>!counts.has(row.id)))throw new Error("Unable to verify supplier SCAR metrics.");
+        resolved=rows.map(row=>({...row,...counts.get(row.id)}));
+      }
+      setSuppliers(resolved.sort((a,b)=>Number(b.supplier_risk_score||0)-Number(a.supplier_risk_score||0)));setCanRecalculate(true);
+    }catch(e:any){setAccessError(e?.message||"Unable to load supplier governance.");}
+    finally{setLoading(false);}
   };
 
   const recalculateSupplierRisks = async () => {
+    if(!canRecalculate)return;
     const confirmed = window.confirm(
       "Recalculate supplier risk scores for all suppliers?"
     );
@@ -226,6 +245,8 @@ export default function ScarSupplierGovernanceDashboardPage() {
         )
       : 0;
 
+  if(accessError)return <main style={{padding:28,fontFamily:"Arial"}}><h1>Supplier Governance Dashboard</h1><p role="alert">{accessError}</p><Link href="/supplier-quality/scars">Back to SCARs</Link></main>;
+
   return (
     <main
       style={{
@@ -246,9 +267,9 @@ export default function ScarSupplierGovernanceDashboardPage() {
         </div>
 
         <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-          <button onClick={recalculateSupplierRisks} style={buttonStyle}>
+          {canRecalculate&&<button onClick={recalculateSupplierRisks} style={buttonStyle}>
             Recalculate Supplier Risk
-          </button>
+          </button>}
 
           <Link href="/supplier-quality-dashboard">
             <button style={darkButtonStyle}>Supplier Quality Dashboard</button>
@@ -264,6 +285,7 @@ export default function ScarSupplierGovernanceDashboardPage() {
         </div>
       </div>
 
+      <ScarV2MetricsPanel metrics={metrics}/>
       <section style={sectionStyle}>
         <h2 style={{ marginTop: 0 }}>Executive Supplier Risk Snapshot</h2>
 

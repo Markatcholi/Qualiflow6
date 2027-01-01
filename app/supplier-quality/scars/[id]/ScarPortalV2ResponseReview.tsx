@@ -1,4 +1,5 @@
 "use client";
+import {dispatchScarUpdate} from "../../../../lib/scarNotificationClient";
 import {useEffect,useState} from "react";
 import {supabase} from "../../../../lib/supabaseClient";
 import {v2ActivePhase,v2Cycle,v2Editable,v2Due,v2PhaseLabel,v2NextDueLabel,v2ValidDate,type V2State} from "../../../../lib/scarV2Response";
@@ -19,7 +20,7 @@ export default function ScarPortalV2ResponseReview({tenantId,scarId,canReview,on
   if(!current||!canReview||busy||!v2ValidDate(nextDue)||!attested||(decision==="returned"&&!feedback.trim()))return;
   if(!window.confirm("Electronically sign this review decision? The supplier response and decision will remain read-only."))return;
   setBusy(true);setMessage("");
-  try{const {error}=await supabase.rpc("qualisphere_scar_review_v2_response",{p_tenant_id:tenantId,p_scar_id:scarId,p_submission_id:current.id,p_decision:decision,p_next_due_date:nextDue,p_supplier_feedback:feedback.trim()||null,p_internal_notes:notes.trim()||null,p_attested:true});if(error)throw error;
+  try{const {error}=await supabase.rpc("qualisphere_scar_review_v2_response",{p_tenant_id:tenantId,p_scar_id:scarId,p_submission_id:current.id,p_decision:decision,p_next_due_date:nextDue,p_supplier_feedback:feedback.trim()||null,p_internal_notes:notes.trim()||null,p_attested:true});if(error)throw error;await dispatchScarUpdate(tenantId,scarId);
    setFeedback("");setNotes("");setNextDue("");setAttested(false);setDecision("accepted");await load();await onRefresh();
   }catch(e:any){setMessage(e?.message||"Review could not be saved. Refresh the SCAR.");}finally{setBusy(false);}
  }

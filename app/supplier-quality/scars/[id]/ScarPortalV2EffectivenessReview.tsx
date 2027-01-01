@@ -1,4 +1,5 @@
 "use client";
+import {dispatchScarUpdate} from "../../../../lib/scarNotificationClient";
 import {useEffect,useState} from "react";
 import {supabase} from "../../../../lib/supabaseClient";
 import {V2_SUPPLIER_CHECK_FIELDS,V2_CUSTOMER_CHECK_FIELDS,normalizeV2EffectivenessProtocol,previousReturnedAgreement,v2EffectivenessVisible,type V2EffectivenessState} from "../../../../lib/scarV2Effectiveness";
@@ -24,7 +25,7 @@ export default function ScarPortalV2EffectivenessReview({tenantId,scarId,stage,c
   setBusy(true);setMessage("");
   try{
    const {error}=await supabase.rpc("qualisphere_scar_sign_v2_effectiveness_agreement",{p_tenant_id:tenantId,p_scar_id:scarId,p_proposal_id:proposal.id,p_version:state.agreement_version,p_previous_agreement_id:prior?.id||null,p_protocol:cleaned,p_owner_summary:summary.trim()||null,p_internal_notes:notes.trim()||null,p_attested:true});
-   if(error)throw error;await load();await onRefresh();
+   if(error)throw error;await dispatchScarUpdate(tenantId,scarId);await load();await onRefresh();
   }catch(e:any){setMessage(e?.message||"Unable to sign effectiveness protocol. Refresh the SCAR.");}finally{setBusy(false);}
  }
  const renderFields=(fields:ReadonlyArray<readonly [string,string]>)=>fields.map(([key,label])=><label key={key} style={{display:"grid",gap:6,fontWeight:600}}>{label}

@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "../../../../lib/supabaseClient";
 import { fetchScarAccess, hasScarPermission } from "../../../../lib/scarAccess";
+import {scarStageLabel,scarResponsibleLabel,type ScarCurrentWorkflow} from "../../../../lib/scarWorkflowPresentation";
 import { scarIssueDescription, distinctScarIssueSummary, scarIssuePreview } from "../../../../lib/scarIssue";
 import {
   SectionCard,
@@ -36,6 +37,7 @@ export default function ScarDetailPage() {
   const [effectivenessVerification, setEffectivenessVerification] = useState("");
   const [status, setStatus] = useState("open");
   const [portalStage,setPortalStage]=useState<string|null>(null);
+  const [portalWorkflow,setPortalWorkflow]=useState<ScarCurrentWorkflow|null>(null);
   const [legacyCanEdit,setLegacyCanEdit]=useState(false);
 
   const fetchScar = async () => {
@@ -198,7 +200,7 @@ export default function ScarDetailPage() {
         <div>
           <h1>{scar.scar_number || "SCAR"}{!portalManaged && scar.title && scar.title.trim()!==scarIssuePreview(issueDescription) ? ` — ${scar.title}` : ""}</h1>
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-            <StatusBadge status={stage || "open"} />
+            <StatusBadge status={portalManaged?scarStageLabel(stage):stage||"open"} />
             <StatusBadge status={scar.risk_level || "risk not set"} />
             <StatusBadge status={scar.severity || "severity not set"} />
           </div>
@@ -212,7 +214,7 @@ export default function ScarDetailPage() {
       </div>
 
 
-      {portalManaged&&<ScarPortalIssuance scar={scar} onRecordRefresh={fetchScar} onPortalStage={setPortalStage} />}
+      {portalManaged&&<ScarPortalIssuance scar={scar} onRecordRefresh={fetchScar} onPortalStage={setPortalStage} onWorkflowState={setPortalWorkflow} />}
       {!portalManaged&&legacyCanEdit&&<ModuleCoordinatorAssignment
         tenantId={scar.tenant_id}
         moduleCode="scar"
@@ -236,8 +238,9 @@ export default function ScarDetailPage() {
           <FieldRow label="Linked NCMR" value={scar.linked_ncmr_number} />
           <FieldRow label="Severity" value={scar.severity} />
           <FieldRow label="Risk Level" value={scar.risk_level} />
-          <FieldRow label="Status" value={stage} />
-          <FieldRow label="Due Date" value={scar.due_date} />
+          <FieldRow label="Status" value={portalManaged?scarStageLabel(stage):stage} />
+          <FieldRow label={portalManaged?"Current Action Due By":"Due Date"} value={portalManaged?portalWorkflow?.current_deadline:scar.due_date} />
+          {portalManaged&&portalWorkflow?.current_responsible&&portalWorkflow.current_responsible!=="none"&&<FieldRow label="Current Action" value={scarResponsibleLabel(portalWorkflow.current_responsible)+(portalWorkflow.current_overdue?" — Overdue":"")} />}
           <FieldRow label="Initiated By" value={scar.initiated_by} />
           <FieldRow label="Initiated At" value={scar.initiated_at} />
           <FieldRow label="Closed By" value={scar.closed_by} />
