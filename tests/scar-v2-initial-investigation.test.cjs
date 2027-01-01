@@ -62,7 +62,7 @@ test('owner approval or return requires signed decision and explicit date; inves
  assert.match(f,/auth.uid\(\)/);
  assert.match(f,/scar.view','scar.own','scar.review/);
  assert.match(f,/c.owner_email is distinct from actor and not \(perms @> array\['scar.coordinate'\]/);
- assert.match(f,/p_next_due_date is null or p_next_due_date<current_date/);
+ assert.match(f,/p_next_due_date is null or not isfinite\(p_next_due_date\) or p_next_due_date<current_date/);
  assert.match(f,/p_attested is distinct from true/);
  assert.match(f,/p_decision='returned' and feedback is null/);
  assert.match(f,/supplier_submissions.phase=response_phase and supplier_submissions.cycle=response_cycle/);
