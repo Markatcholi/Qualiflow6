@@ -146,7 +146,7 @@ begin
  if actor is null or not coalesce(perms @> array['scar.view','scar.own','scar.review']::text[],false) then
   raise exception 'SCAR review permission required.' using errcode='42501'; end if;
  if p_decision is null or p_decision not in ('accepted','returned') or p_attested is distinct from true
- or p_next_due_date is null or p_next_due_date<current_date or length(coalesce(feedback,''))>6000
+ or p_next_due_date is null or not isfinite(p_next_due_date) or p_next_due_date<current_date or length(coalesce(feedback,''))>6000
  or length(coalesce(notes,''))>6000 or (p_decision='returned' and feedback is null) then
   raise exception 'Signed decision, current or future Due By, and return feedback when applicable are required.' using errcode='22023'; end if;
  select * into c from qualisphere_supplier_portal.scar_cases where scar_id=p_scar_id and tenant_id=p_tenant_id for update;
@@ -387,7 +387,7 @@ begin
  elsif lower(coalesce(s.status,''))='closed' or lower(coalesce(s.scar_status,''))='closed' then
    raise exception 'SCAR closure state mismatch.';
  end if;
- if c.stage='draft' and (p_plan_due_date is null or p_plan_due_date<current_date) then raise exception 'A current or future response Due By is required.'; end if;
+ if c.stage='draft' and (p_plan_due_date is null or (c.workflow_version=2 and not isfinite(p_plan_due_date)) or p_plan_due_date<current_date) then raise exception 'A current or future response Due By is required.'; end if;
  if c.stage<>'draft' and p_plan_due_date is distinct from c.plan_due_date then raise exception 'Existing plan deadline cannot be changed during resend or reassignment.'; end if;
  -- Case row serializes first issuance, resend and recipient replacement. Rate
  -- limit per case, including when the recipient changes.
