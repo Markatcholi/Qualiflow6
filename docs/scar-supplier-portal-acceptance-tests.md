@@ -45,3 +45,26 @@ Record pass/fail, actual result, test account/record IDs, timestamp and evidence
 | SG-25 | Test recovery after recipient reassignment, company/module deactivation, overdue deadline, closed case and delivery failure. | Revoked/disabled access denied; overdue authorized case available; closed read-only; failure logged and retriable after cooldown. |
 
 The enhanced stage workflow is separately described in `docs/scar-supplier-portal-enhanced-workflow.md`; execute its full test plan on a new case after the complete workflow is deployed. Preserve the original pilot.
+
+## Enhanced workflow (V2) — activation and acceptance checklist
+
+Only start after the Phase 5A application deployment and staged integration migration have been verified. Do not enable any customer tenant. An existing pilot record is not a V2 test record.
+
+### Database acceptance before activation
+
+- Verify activation is empty, the existing pilot remains V1 with its original stage/contact/grant, and private activation/marker tables are inaccessible to browser roles.
+- In an isolated rollback-only transaction, use a synthetic new draft created before temporary tenant activation and a new draft created after it. Assign the owner to both; verify V1 versus V2 selection at creation, not assignment. Roll back fixtures, activation, notifications, outbox jobs, generated numbers and test evidence metadata. No external email dispatch or storage uploads from the database fixture.
+- With the actual stable permission checks, exercise separate initial response, review/return, investigation, action approval, supplier proposal, owner agreement version, return and re-signing, implementation evidence, review, supplier effectiveness result, customer verification, and separate signed closure. Reject skipped stage, stale cycle, wrong agreement, failed applicable check, missing required evidence, incorrect signature, invalid session, unauthorized internal user and wrong-tenant access. Include both customer-check-required and N/A paths; verify return to internal verification, implementation and investigation. Use the browser acceptance to test actual file upload/download, not merely database evidence metadata.
+- Confirm the stage-derived workspace task has the assigned employee, no generic reassign/duplicate task, disappears when awaiting the supplier, and changes correctly after a return. Verify queue events target only the active grant and are invalidated when stage/cycle/deadline or grant changes. Confirm reminders exclude undated steps and reviews. Verify signed cycles are measured separately against their original Due By, and the public register closes atomically. Verify all test records and temporary activation are rolled back before enabling the internal tenant.
+
+### User end-to-end acceptance in QualiSphere Internal
+
+1. Create a new SCAR with a description, supplier, manually entered test contact, severity/risk and chosen Initial Response Due By. Assign yourself as SCAR Owner. Issue explicitly. Verify invitation specifies 30 days and one use; save the secure return link. Open it as the test supplier, verify no internal company navigation or confidential notes.
+2. Complete/save the initial response, submit signed, confirm owner review task and notification. Return once with feedback and revised due date; confirm supplier receives current status and resubmits. Accept with chosen Investigation Due By.
+3. Submit signed investigation and proposed actions. Owner approves with chosen Implementation Due By. Confirm implementation cannot start yet. Supplier submits proposed effectiveness criteria, method, scope and evidence. Owner adds customer-side incoming inspection/recurrence criteria (or justified N/A for an alternate test); supplier returns a proposal once, then accepts exact revised signed version.
+4. Supplier implements approved action, uploads objective files, signs actual completion. Owner reviews and accepts. Verify supplier performs signed effectiveness check only after accepted implementation. Submit measured results and evidence.
+5. Test an ineffective result: owner cannot select effective on failed supplier/customer outcome; return for rework with explicit due date and feedback. Test changed implementation schedule requiring new agreement, or revised investigation requiring reapproval. Verify history and attachments remain read-only.
+6. For effective results, owner completes agreed customer-side check and attaches evidence (or confirms agreed N/A). Sign effectiveness separately, then sign closure. Verify supplier gets read-only closed access, no further edit, and correct closure appears in the register.
+7. Verify the register, My Workspace and Supplier Governance Dashboard reflect current stage/actor, current Due By and overdue status. Signed prior cycles retain original due dates and timeliness. Check notification delivery status, recovery after link consumption/expiry, and current recipient-only access. Confirm other tenants and original V1 record remain unchanged.
+
+Record pass/fail per step and report discrepancies before customer-account beta testing. Actual delivery, attachment downloads and UI acceptance are not proved by static code regression tests.

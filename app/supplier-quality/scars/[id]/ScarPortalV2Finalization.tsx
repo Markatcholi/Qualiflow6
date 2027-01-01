@@ -1,4 +1,5 @@
 "use client";
+import {dispatchScarUpdate} from "../../../../lib/scarNotificationClient";
 import {useEffect,useState} from "react";
 import {supabase} from "../../../../lib/supabaseClient";
 import {hasScarPermission,type ScarAccess} from "../../../../lib/scarAccess";
@@ -110,7 +111,7 @@ function VerificationForm({tenantId,scarId,actor,state,onSaved}:{tenantId:string
    p_tenant_id:tenantId,p_scar_id:scarId,p_cycle:state.effectiveness_cycle,p_agreement_id:state.agreement_id,p_supplier_result_id:state.supplier_result_id,p_verified_on:date,
    p_supplier_result_review:review.trim(),p_customer_outcome:customerOutcome,p_customer_findings:required?findings.trim():null,p_customer_evidence_reference:required?reference.trim():null,p_customer_na_reason:required?null:na.trim(),
    p_outcome:outcome,p_return_to:outcome==="ineffective"?target:null,p_revised_due_date:outcome==="ineffective"?due:null,p_supplier_feedback:outcome==="ineffective"?feedback.trim():null,p_signature_email:signature.trim(),p_attested:attested});
-   if(error)throw error;await onSaved();
+   if(error)throw error;await dispatchScarUpdate(tenantId,scarId);await onSaved();
   }catch(e:any){setMessage(e?.message||"Verification could not be signed.");}finally{setBusy(false);}
  }
  return <div style={{display:"grid",gap:12,marginTop:16}}>
@@ -151,7 +152,7 @@ function ClosureForm({tenantId,scarId,actor,state,onSaved}:{tenantId:string;scar
   setBusy(true);setMessage("");
   try{const {error}=await supabase.rpc("qualisphere_scar_decide_v2_closure",{p_tenant_id:tenantId,p_scar_id:scarId,p_cycle:state.closure_cycle,p_verification_id:state.current_verification_id,p_decision:decision,p_comments:comments.trim()||null,
    p_return_to:decision==="returned"?target:null,p_supplier_feedback:supplierReturn?feedback.trim():null,p_revised_due_date:supplierReturn?due:null,p_signature_email:signature.trim(),p_attested:attested});
-   if(error)throw error;await onSaved();
+   if(error)throw error;await dispatchScarUpdate(tenantId,scarId);await onSaved();
   }catch(e:any){setMessage(e?.message||"Closure decision could not be signed.");}finally{setBusy(false);}
  }
  return <div style={{display:"grid",gap:12,marginTop:16}}>

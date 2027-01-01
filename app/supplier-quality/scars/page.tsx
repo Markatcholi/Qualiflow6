@@ -4,9 +4,12 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { supabase } from "../../../lib/supabaseClient";
 import { fetchScarAccess, hasScarPermission } from "../../../lib/scarAccess";
+import ScarV2MetricsPanel from "../../components/ScarV2Metrics";
+import {SCAR_PORTAL_STAGE_LABELS,scarStageLabel,scarResponsibleLabel,isScarV2Metrics,type ScarV2Metrics} from "../../../lib/scarWorkflowPresentation";
 import { scarIssueDescription, scarIssuePreview } from "../../../lib/scarIssue";
 
 export default function SupplierQualityScarsPage() {
+  const [metrics,setMetrics]=useState<ScarV2Metrics|null>(null);
   const [scars, setScars] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [canCreate,setCanCreate]=useState(false);
@@ -16,7 +19,7 @@ export default function SupplierQualityScarsPage() {
   const [riskFilter, setRiskFilter] = useState("");
 
   const fetchScars = async () => {
-    setLoading(true);setCanCreate(false);setAccessError("");setScars([]);
+    setLoading(true);setCanCreate(false);setAccessError("");setScars([]);setMetrics(null);
     const tenantId=window.localStorage.getItem("qualisphere_active_tenant_id")||"";
     let portal=false;
     try{
@@ -45,7 +48,10 @@ export default function SupplierQualityScarsPage() {
       if(state.error||!Array.isArray(state.data)){setAccessError("Unable to load current SCAR workflow stages.");setLoading(false);return;}
       const map=new Map<string,any>(state.data.map((r:any)=>[r.id,r]));
       if(rows.some(row=>row.portal_managed&&!map.has(row.id))){setAccessError("Unable to verify current SCAR workflow stages.");setLoading(false);return;}
-      rows=rows.map(row=>row.portal_managed?{...row,status:map.get(row.id)?.stage||"draft",due_date:map.get(row.id)?.deadline||null}:row);
+      rows=rows.map(row=>row.portal_managed?{...row,status:map.get(row.id)?.stage||"draft",due_date:map.get(row.id)?.deadline||null,
+        workflow_version:map.get(row.id)?.workflow_version||1,responsible:map.get(row.id)?.responsible,overdue:map.get(row.id)?.overdue===true}:row);
+      const summary=await supabase.rpc("qualisphere_scar_v2_metrics",{p_tenant_id:tenantId});
+      if(!summary.error&&isScarV2Metrics(summary.data))setMetrics(summary.data);
     }
     setScars(rows.filter(row=>!statusFilter||row.status===statusFilter));
     setLoading(false);
@@ -65,13 +71,14 @@ export default function SupplierQualityScarsPage() {
         </div>
       </div>
 
+      <ScarV2MetricsPanel metrics={metrics}/>
       <section style={sectionStyle}>
         <h2>Filters</h2>
 
         <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ padding: "8px", marginRight: "10px" }}>
           <option value="">All Statuses</option>
           <option value="open">Open</option>
-          {enforced&&<><option value="draft">Draft</option><option value="plan_pending">Supplier Plan Pending</option><option value="plan_review">Plan Review</option><option value="implementation_pending">Implementation Pending</option><option value="implementation_review">Implementation Review</option><option value="effectiveness_pending">Effectiveness Pending</option><option value="closure_review">Closure Review</option></>}
+          {enforced&&Object.entries(SCAR_PORTAL_STAGE_LABELS).filter(([stage])=>stage!=="closed").map(([stage,label])=><option key={stage} value={stage}>{label}</option>)}
           <option value="supplier_response_pending">Supplier Response Pending</option>
           <option value="quality_review">Quality Review</option>
           <option value="effectiveness_check">Effectiveness Check</option>
@@ -103,7 +110,7 @@ export default function SupplierQualityScarsPage() {
                 <th style={thStyle}>Description</th>
                 <th style={thStyle}>Status</th>
                 <th style={thStyle}>Risk</th>
-                <th style={thStyle}>Due Date</th>
+                <th style={thStyle}>Action Due By</th>
                 <th style={thStyle}>Linked NCMR</th>
                 <th style={thStyle}>Open</th>
               </tr>
@@ -114,9 +121,9 @@ export default function SupplierQualityScarsPage() {
                   <td style={tdStyle}>{scar.scar_number || "SCAR-PENDING"}</td>
                   <td style={tdStyle}>{scar.supplier_name || "N/A"}</td>
                   <td style={{...tdStyle,maxWidth:360,overflowWrap:"anywhere"}} title={scarIssueDescription(scar)}>{scarIssuePreview(scarIssueDescription(scar)) || "N/A"}</td>
-                  <td style={tdStyle}>{scar.status || "open"}</td>
+                  <td style={tdStyle}>{scar.portal_managed?scarStageLabel(scar.status):scar.status||"open"}</td>
                   <td style={tdStyle}>{scar.risk_level || "N/A"}</td>
-                  <td style={tdStyle}>{scar.due_date || "N/A"}</td>
+                  <td style={tdStyle}>{scar.due_date || "—"}{scar.portal_managed&&scar.responsible&&scar.responsible!=="none"&&<div style={{fontSize:12,color:"#64748b"}}>{scarResponsibleLabel(scar.responsible)} action</div>}{scar.portal_managed&&scar.overdue&&<div style={{color:"#b91c1c",fontWeight:700}}>Overdue</div>}</td>
                   <td style={tdStyle}>{scar.linked_ncmr_number || "N/A"}</td>
                   <td style={tdStyle}>
                     <Link href={`/supplier-quality/scars/${scar.id}`}>Open SCAR</Link>

@@ -1,4 +1,5 @@
 "use client";
+import {dispatchScarUpdate} from "../../../../lib/scarNotificationClient";
 import {useEffect,useState} from "react";
 import {supabase} from "../../../../lib/supabaseClient";
 import {v2ValidDate} from "../../../../lib/scarV2Response";
@@ -23,7 +24,7 @@ export default function ScarPortalV2DeliveryReview({tenantId,scarId,stage,canRev
   setBusy(true);setMessage("");
   try{
    const {error}=await supabase.rpc("qualisphere_scar_review_v2_implementation",{p_tenant_id:tenantId,p_scar_id:scarId,p_submission_id:current.id,p_decision:decision,p_return_to:decision==="returned"?returnTo:null,p_next_due_date:decision==="returned"?due:null,p_supplier_feedback:feedback.trim()||null,p_internal_notes:notes.trim()||null,p_attested:true});
-   if(error)throw error;await load();await onRefresh();
+   if(error)throw error;await dispatchScarUpdate(tenantId,scarId);await load();await onRefresh();
   }catch(e:any){setMessage(e?.message||"Implementation review could not be saved. Refresh the SCAR.");}finally{setBusy(false);}
  }
  if(!activeDeliveryPhase(stage)&&!state?.history.length&&!state?.current_review_feedback&&!message)return null;
