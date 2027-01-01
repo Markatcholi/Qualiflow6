@@ -5,6 +5,8 @@ import SupplierPlan from "./SupplierPlan";
 import SupplierV2Response from "./SupplierV2Response";
 import SupplierV2Effectiveness from "./SupplierV2Effectiveness";
 import SupplierV2Delivery from "./SupplierV2Delivery";
+import SupplierV2Finalization from "./SupplierV2Finalization";
+import {V2_FINALIZATION_LABELS} from "../../lib/scarV2Finalization";
 import {V2_DELIVERY_LABELS} from "../../lib/scarV2Delivery";
 import {V2_EFFECTIVENESS_LABELS} from "../../lib/scarV2Effectiveness";
 import { V2_STAGE_LABELS } from "../../lib/scarV2Response";
@@ -21,6 +23,7 @@ const labels: Record<string,string> = {
   ...V2_STAGE_LABELS,
   ...V2_EFFECTIVENESS_LABELS,
   ...V2_DELIVERY_LABELS,
+  ...V2_FINALIZATION_LABELS,
   plan_pending: "Corrective Action Plan Pending", plan_review: "Corrective Action Plan Under Review",
   implementation_pending: "Implementation Pending", implementation_review: "Implementation Under Review",
   effectiveness_pending: "Effectiveness Verification", closure_review: "Closure Review", closed: "Closed",
@@ -117,6 +120,7 @@ export default function SupplierPortalPage() {
     {record&&record.workflow_version===2&&<SupplierV2Response key={record.scar_number+"|"+record.recipient_email+"|v2"} recipientEmail={record.recipient_email} onRefresh={load}/>}
     {record&&record.workflow_version===2&&<SupplierV2Effectiveness key={record.scar_number+"|"+record.recipient_email+"|v2-effectiveness"} recipientEmail={record.recipient_email} stage={record.stage} onRefresh={load}/>}
     {record&&record.workflow_version===2&&<SupplierV2Delivery key={record.scar_number+"|"+record.recipient_email+"|v2-delivery"} recipientEmail={record.recipient_email} stage={record.stage} onRefresh={load}/>}
+    {record&&record.workflow_version===2&&<SupplierV2Finalization key={record.scar_number+"|"+record.recipient_email+"|v2-finalization"} stage={record.stage} onRefresh={load}/>}
     {record&&record.workflow_version!==2&&<SupplierPlan key={record.scar_number+"|"+record.recipient_email} recipientEmail={record.recipient_email} onRefresh={load}/>}
     {record&&record.workflow_version!==2&&["implementation_pending","implementation_review","effectiveness_pending","closure_review","closed"].includes(record.stage)&&
       <SupplierImplementation key={record.scar_number+"|"+record.recipient_email+"|implementation"} recipientEmail={record.recipient_email} onRefresh={load}/>}

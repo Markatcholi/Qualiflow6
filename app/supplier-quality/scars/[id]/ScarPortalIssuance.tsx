@@ -4,6 +4,7 @@ import ScarPortalPlanReview from "./ScarPortalPlanReview";
 import ScarPortalV2ResponseReview from "./ScarPortalV2ResponseReview";
 import ScarPortalV2EffectivenessReview from "./ScarPortalV2EffectivenessReview";
 import ScarPortalV2DeliveryReview from "./ScarPortalV2DeliveryReview";
+import ScarPortalV2Finalization from "./ScarPortalV2Finalization";
 import ScarPortalImplementationReview from "./ScarPortalImplementationReview";
 import ScarPortalFinalization from "./ScarPortalFinalization";
 import { supabase } from "../../../../lib/supabaseClient";
@@ -148,6 +149,7 @@ export default function ScarPortalIssuance({scar,onRecordRefresh,onPortalStage}:
       canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)} stage={state.stage||"draft"} onRefresh={load}/>}
     {state?.issued_at&&state.workflow_version===2&&<ScarPortalV2DeliveryReview tenantId={tenantId} scarId={scar.id} stage={state.stage||"draft"}
       canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)} onRefresh={load}/>}
+    {state?.issued_at&&state.workflow_version===2&&<ScarPortalV2Finalization tenantId={tenantId} scarId={scar.id} stage={state.stage||"draft"} ownerEmail={state.owner_email} actor={actor} access={access} onRefresh={async()=>{await load();await onRecordRefresh?.();}}/>}
     {state?.issued_at&&state.workflow_version!==2&&<ScarPortalPlanReview tenantId={tenantId} scarId={scar.id}
       canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)}
       onRefresh={load}/>}

@@ -3,8 +3,8 @@ import {useEffect,useRef,useState} from "react";
 import {supabase} from "../../../../lib/supabaseClient";
 import {SCAR_EVIDENCE_ACCEPT,SCAR_EVIDENCE_LIMIT,SCAR_EVIDENCE_MAX_FILES,type ScarEvidence} from "../../../../lib/scarEvidence";
 export type VerificationEvidenceStatus={ready:number;pending:number;available:boolean;busy:boolean};
-export default function ScarVerificationEvidence({tenantId,scarId,cycle,editable=false,disabled=false,onStatus}:{
- tenantId:string;scarId:string;cycle:number;editable?:boolean;disabled?:boolean;onStatus?:(value:VerificationEvidenceStatus)=>void
+export default function ScarVerificationEvidence({tenantId,scarId,cycle,editable=false,required=false,disabled=false,onStatus}:{
+ tenantId:string;scarId:string;cycle:number;editable?:boolean;required?:boolean;disabled?:boolean;onStatus?:(value:VerificationEvidenceStatus)=>void
 }){
  const [files,setFiles]=useState<ScarEvidence[]>([]),[available,setAvailable]=useState(false),[busy,setBusy]=useState(true),[message,setMessage]=useState("");
  const input=useRef<HTMLInputElement>(null);
@@ -48,7 +48,7 @@ export default function ScarVerificationEvidence({tenantId,scarId,cycle,editable
   }catch(e:any){setMessage(e?.message||"Download failed.");}finally{setBusy(false);}
  }
  return <div style={{border:"1px solid #e2e8f0",borderRadius:8,padding:12,display:"grid",gap:8,marginTop:8}}>
-  <strong>{editable?"Verification Evidence (optional attachments)":"Signed Verification Evidence"}</strong>
+  <strong>{editable?(required?"Customer Verification Evidence (required)":"Verification Evidence (optional attachments)"):"Signed Verification Evidence"}</strong>
   {editable&&<><span style={{fontSize:13,color:"#475569"}}>PDF, PNG, JPEG, DOCX or XLSX, up to 3 MB each and ten files per cycle.</span>
    <input ref={input} type="file" aria-label="Attach verification evidence" accept={SCAR_EVIDENCE_ACCEPT} disabled={disabled||busy||!available||files.length>=SCAR_EVIDENCE_MAX_FILES}
     onChange={e=>{const file=e.target.files?.[0];if(file)void upload(file);}}/>
