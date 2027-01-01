@@ -9,7 +9,7 @@ export const SCAR_NOTIFICATION_LABELS: Record<string,string> = {
  deadline_reminder:"Supplier response reminder",
 };
 type Message = {kind:string;company_name:string;scar_number:string;due_date:string|null};
-export function scarNotificationEmail(row:Message,link:string){
+export function scarNotificationEmail(row:Message,link:string,returnLink?:string|null){
  const label=SCAR_NOTIFICATION_LABELS[row.kind];
  if(!label)throw new Error("Invalid SCAR notification kind.");
  const text=row.kind==="closed"
@@ -21,6 +21,6 @@ export function scarNotificationEmail(row:Message,link:string){
   subject:"QualiSphere — "+label,
   text:row.company_name+" — "+row.scar_number+"\n\n"+text+
    (row.due_date?"\n\nResponse deadline: "+row.due_date:"")+
-   "\n\nSecure supplier portal: "+link+"\n\nThis one-time access link expires 24 hours after it was first prepared.",
+   "\n\nSecure supplier portal: "+link+"\n\nThis one-time access link expires 24 hours after it was first prepared."+(returnLink?"\n\nTo request another link later: "+returnLink:""),
  };
 }

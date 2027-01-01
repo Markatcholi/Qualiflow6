@@ -2,6 +2,7 @@ import "server-only";
 import { createHmac } from "node:crypto";
 import { supplierPortalDb, portalDigest, portalSiteOrigin } from "./supplierPortalServer";
 import { scarNotificationEmail } from "./scarNotificationContent";
+import { scarReturnLink, scarInviteReferenceSuffix } from "./scarReturnAccess";
 
 type Scope={tenantId:string;scarId:string;actor:string};
 const uuid="[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -40,7 +41,7 @@ export async function dispatchScarNotifications(scope?:Scope){
    });
    if(prepareError)throw new Error("Notification preparation failed.");
    if(!message?.challenge_id){skipped++;return;}
-   const content=scarNotificationEmail(message,origin+"/supplier-portal#invite="+token);
+   const content=scarNotificationEmail(message,origin+"/supplier-portal#invite="+token+scarInviteReferenceSuffix(message.recovery_reference),scarReturnLink(origin,message.recovery_reference));
    const response=await fetch("https://api.resend.com/emails",{
     method:"POST",
     headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json","Idempotency-Key":"scar-notification-"+job.id},
