@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supplierPortalDb, portalDigest, randomPortalToken, portalSiteOrigin } from "../../../../lib/supplierPortalServer";
+import { scarReturnLink, scarInviteReferenceSuffix } from "../../../../lib/scarReturnAccess";
 
 export const runtime = "nodejs";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -38,19 +39,24 @@ export async function POST(request: NextRequest) {
     }
     // Fragment is not sent in the initial HTTP request or Referrer. The recipient
     // explicitly exchanges this one-time credential on the portal.
-    const link = origin + "/supplier-portal#invite=" + token;
+    const link = origin + "/supplier-portal#invite=" + token + scarInviteReferenceSuffix(invitation.recovery_reference);
+    const returnLink = scarReturnLink(origin, invitation.recovery_reference);
+    const validity = invitation.valid_days === 30 ? "30 days" : "24 hours";
+    const accessInstructions = "\n\nThis link expires in " + validity + " and can only be used once." +
+      (returnLink ? "\n\nTo return to this SCAR or request another secure access link, use: " + returnLink : "");
     const closed = invitation.stage === "closed";
     let sent = false;
     try {
       const result = await fetch("https://api.resend.com/emails", {
         method: "POST",
+        signal: AbortSignal.timeout(8000),
         headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json", "Idempotency-Key": "scar-invite-" + invitation.challenge_id },
         body: JSON.stringify({ from, to: [invitation.recipient],
           subject: closed ? "QualiSphere — Closed SCAR access" : "QualiSphere — Supplier Corrective Action Request",
           text: closed ? invitation.company_name + " has provided read-only access to your closed SCAR " + (invitation.scar_number || "") +
-            ".\n\nOpen the secure supplier portal: " + link + "\n\nThis link expires in 24 hours and can only be used once." : invitation.company_name + " has provided access to SCAR " + (invitation.scar_number || "") +
+            ".\n\nOpen the secure supplier portal: " + link + accessInstructions : invitation.company_name + " has provided access to SCAR " + (invitation.scar_number || "") +
             ".\n\nView the current stage and response deadline in the secure portal." +
-            "\n\nOpen the secure supplier portal: " + link + "\n\nThis link expires in 24 hours and can only be used once." }),
+            "\n\nOpen the secure supplier portal: " + link + accessInstructions }),
       });
       sent = result.ok;
     } catch { sent = false; }

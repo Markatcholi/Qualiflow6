@@ -34,3 +34,14 @@
 | SG-21 | Pause test tenant/module and check access tokens, current sessions, pending emails; return to controlled test state only if authorized. | Access and notification stop, existing portal history remains locked. |
 
 Record pass/fail, actual result, test account/record IDs, timestamp and evidence for each. Stop on a security or data-integrity failure; do not activate another tenant. Full customer rollout requires formal approval beyond this pilot.
+
+## Access renewal extension
+
+| ID | Test | Expected result |
+|---|---|---|
+| SG-22 | Issue a new test SCAR after renewal migration; inspect delivery and challenge expiry. | First recipient link is valid 30 days; one-time exchange; session remains eight hours. Existing challenge expiry is unchanged. |
+| SG-23 | Save a valid draft, sign out, open the return link, enter exact recipient email, use fresh email link. | Generic response; fresh 24-hour single-use link; same grant, same draft/evidence, no employee membership. |
+| SG-24 | Request with wrong email or random reference, repeat within five minutes, exceed per-case/email limit. | No unauthorized delivery or grant, generic response, bounded recovery attempts; valid existing invitation/session not invalidated. |
+| SG-25 | Test recovery after recipient reassignment, company/module deactivation, overdue deadline, closed case and delivery failure. | Revoked/disabled access denied; overdue authorized case available; closed read-only; failure logged and retriable after cooldown. |
+
+The enhanced stage workflow is separately described in `docs/scar-supplier-portal-enhanced-workflow.md`; execute its full test plan on a new case after the complete workflow is deployed. Preserve the original pilot.
