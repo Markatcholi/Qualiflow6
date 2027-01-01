@@ -1,16 +1,16 @@
 "use client";
 import {useEffect,useState} from "react";
-import {V2_SUPPLIER_CHECK_FIELDS,proposalComplete,currentAgreement,type V2EffectivenessState,type V2EffectivenessProposal} from "../../lib/scarV2Effectiveness";
+import {V2_SUPPLIER_CHECK_FIELDS,proposalComplete,currentAgreement,v2EffectivenessVisible,type V2EffectivenessState,type V2EffectivenessProposal} from "../../lib/scarV2Effectiveness";
 import {ProposalSnapshot,AgreementSnapshot} from "../components/ScarV2EffectivenessSnapshot";
 import SupplierEvidence,{type EvidenceStatus} from "./SupplierEvidence";
-export default function SupplierV2Effectiveness({recipientEmail,onRefresh}:{recipientEmail:string;onRefresh:()=>Promise<void>}){
+export default function SupplierV2Effectiveness({recipientEmail,stage,onRefresh}:{recipientEmail:string;stage:string;onRefresh:()=>Promise<void>}){
  const [state,setState]=useState<V2EffectivenessState|null>(null),[protocol,setProtocol]=useState<V2EffectivenessProposal>({}),[signer,setSigner]=useState(""),[attested,setAttested]=useState(false),[comments,setComments]=useState(""),[decision,setDecision]=useState<"accepted"|"returned">("accepted"),[busy,setBusy]=useState(true),[message,setMessage]=useState("");
  const [evidence,setEvidence]=useState<EvidenceStatus>({ready:0,pending:0,available:false,busy:true});
  async function load(){
   setBusy(true);try{const r=await fetch("/supplier-portal/v2-effectiveness",{cache:"no-store"}),b=await r.json();if(!r.ok)throw new Error(b.error||"Unable to load effectiveness plan.");setState(b.state);setProtocol(b.state.draft||{});setSigner("");setAttested(false);setComments("");setDecision("accepted");}
   catch(e:any){setState(null);setMessage(e?.message||"Unable to load effectiveness plan.");}finally{setBusy(false);}
  }
- useEffect(()=>{void load();},[]);
+ useEffect(()=>{void load();},[stage]);
  const editable=state?.stage==="v2_effectiveness_proposal_pending",cycle=state?.proposal_cycle||0,agreement=currentAgreement(state);
  useEffect(()=>{setEvidence({ready:0,pending:0,available:false,busy:true});},[cycle,editable]);
  const signed=!!signer.trim()&&attested,canSubmit=!!state&&proposalComplete(protocol,state.implementation_due_date)&&signed&&evidence.available&&!evidence.busy&&evidence.pending===0;
@@ -29,6 +29,7 @@ export default function SupplierV2Effectiveness({recipientEmail,onRefresh}:{reci
   }catch(e:any){setMessage(e?.message||"Unable to save effectiveness response.");}finally{setBusy(false);}
  }
  function signature(label:string){return <div style={{display:"grid",gap:10}}><h3>Electronic Signature</h3><p>Signed in as {recipientEmail}.</p><label>Signer full name<input style={field} value={signer} disabled={busy} maxLength={200} onChange={e=>{setSigner(e.target.value);setAttested(false);}}/></label><label><input type="checkbox" disabled={busy} checked={attested} onChange={e=>setAttested(e.target.checked)}/> {label}</label></div>;}
+ if(!v2EffectivenessVisible(stage)&&!state?.agreements.length&&!state?.proposals.length&&!message)return null;
  return <section style={card}>
   <header style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}}><h2>Effectiveness Verification Plan</h2><button disabled={busy} onClick={async()=>{if(editable&&!window.confirm("Refresh from saved draft? Unsaved changes will be lost."))return;await load();await onRefresh();}}>Refresh status</button></header>
   {state?.implementation_due_date&&<p><strong>Implementation Due By:</strong> {state.implementation_due_date}</p>}

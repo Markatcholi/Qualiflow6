@@ -43,7 +43,7 @@ export default function SupplierEvidence({phase,cycle,editable=false,required=fa
   }catch(e:any){setMessage(e?.message||"Removal failed.");}finally{await load();}
  }
  return <div style={{padding:12,border:"1px solid #e2e8f0",borderRadius:8,display:"grid",gap:8}}>
-  <strong>{required?"Implementation Evidence (required)":"Supporting Evidence"}</strong>
+  <strong>{required?(phase==="supplier_effectiveness"?"Effectiveness Evidence (required)":"Implementation Evidence (required)"):"Supporting Evidence"}</strong>
   {editable&&<><p style={{margin:0,fontSize:13,color:"#475569"}}>PDF, PNG, JPEG, DOCX or XLSX. Up to 3 MB each; maximum ten files per response cycle. Files become read-only when submitted.</p>
    <input ref={input} aria-label="Attach evidence file" type="file" accept={SCAR_EVIDENCE_ACCEPT} disabled={disabled||busy||!available||files.length>=SCAR_EVIDENCE_MAX_FILES}
     onChange={e=>{const file=e.target.files?.[0];if(file)void upload(file);}}/>
