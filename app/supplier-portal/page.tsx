@@ -2,16 +2,19 @@
 
 import { useEffect, useState } from "react";
 import SupplierPlan from "./SupplierPlan";
+import SupplierV2Response from "./SupplierV2Response";
+import { V2_STAGE_LABELS } from "../../lib/scarV2Response";
 import SupplierImplementation from "./SupplierImplementation";
 import { scarRecoveryReference, validScarRecoveryRequest, SCAR_RECOVERY_MESSAGE, scarReturnLink } from "../../lib/scarReturnAccess";
 
 type SupplierRecord = {
   scar_number: string | null; company_name: string; supplier_name: string | null;
   title: string | null; description: string | null; severity: string | null;
-  stage: string; plan_due_date: string | null; implementation_due_date: string | null;
+  stage: string; workflow_version?: number; initial_response_due_date?: string | null; investigation_due_date?: string | null; plan_due_date: string | null; implementation_due_date: string | null;
   recipient_email: string; closed_at?: string | null; recovery_reference?: string | null;
 };
 const labels: Record<string,string> = {
+  ...V2_STAGE_LABELS,
   plan_pending: "Corrective Action Plan Pending", plan_review: "Corrective Action Plan Under Review",
   implementation_pending: "Implementation Pending", implementation_review: "Implementation Under Review",
   effectiveness_pending: "Effectiveness Verification", closure_review: "Closure Review", closed: "Closed",
@@ -100,13 +103,14 @@ export default function SupplierPortalPage() {
       <p><strong>Status:</strong> {labels[record.stage]||record.stage}</p>
       {record.stage==="closed"&&record.closed_at&&<p><strong>Closed:</strong> {new Date(record.closed_at).toLocaleString()}</p>}
       <p><strong>Severity:</strong> {record.severity||"—"}</p>
-      <p><strong>Plan Response Due:</strong> {record.plan_due_date||"—"}</p>
+      {record.workflow_version===2?<><p><strong>Initial Response Due By:</strong> {record.initial_response_due_date||"—"}</p>{record.investigation_due_date&&<p><strong>Investigation Due By:</strong> {record.investigation_due_date}</p>}</>:<p><strong>Plan Response Due:</strong> {record.plan_due_date||"—"}</p>}
       {record.implementation_due_date&&<p><strong>Implementation Due:</strong> {record.implementation_due_date}</p>}
       <h3>Supplier Issue</h3><p style={{whiteSpace:"pre-wrap"}}>{record.description?.trim()||record.title?.trim()||"—"}</p>
       {scarRecoveryReference(record.recovery_reference)&&<button onClick={copyReturnLink}>Copy SCAR Return Link</button>}
     </section>}
-    {record&&<SupplierPlan key={record.scar_number+"|"+record.recipient_email} recipientEmail={record.recipient_email} onRefresh={load}/>}
-    {record&&["implementation_pending","implementation_review","effectiveness_pending","closure_review","closed"].includes(record.stage)&&
+    {record&&record.workflow_version===2&&<SupplierV2Response key={record.scar_number+"|"+record.recipient_email+"|v2"} recipientEmail={record.recipient_email} onRefresh={load}/>}
+    {record&&record.workflow_version!==2&&<SupplierPlan key={record.scar_number+"|"+record.recipient_email} recipientEmail={record.recipient_email} onRefresh={load}/>}
+    {record&&record.workflow_version!==2&&["implementation_pending","implementation_review","effectiveness_pending","closure_review","closed"].includes(record.stage)&&
       <SupplierImplementation key={record.scar_number+"|"+record.recipient_email+"|implementation"} recipientEmail={record.recipient_email} onRefresh={load}/>}
     {busy&&!invite&&!record&&<p>Loading…</p>}
     {message&&<p role="status">{message}</p>}

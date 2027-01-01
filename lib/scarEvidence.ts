@@ -3,9 +3,9 @@ export const SCAR_EVIDENCE_MAX_FILES = 10;
 export const SCAR_EVIDENCE_BUCKET = "scar-portal-evidence";
 export const SCAR_EVIDENCE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.docx,.xlsx";
 export const SCAR_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export type ScarEvidencePhase = "plan" | "implementation";
+export type ScarEvidencePhase = "plan" | "implementation" | "initial_response" | "investigation";
 export type ScarEvidence = { id:string;name:string;byte_size:number;state:"ready"|"pending";uploaded_at:string|null };
-export function isEvidencePhase(value:unknown):value is ScarEvidencePhase {return value==="plan"||value==="implementation";}
+export function isEvidencePhase(value:unknown):value is ScarEvidencePhase {return value==="plan"||value==="implementation"||value==="initial_response"||value==="investigation";}
 export function validEvidenceCycle(value:unknown):value is number {return typeof value==="number"&&Number.isSafeInteger(value)&&value>0&&value<=2147483647;}
 export function safeEvidenceName(name:string):boolean {
   return name.trim()===name&&name.length>0&&name.length<=200&&!/[\x00-\x1f\x7f/\\]/.test(name);

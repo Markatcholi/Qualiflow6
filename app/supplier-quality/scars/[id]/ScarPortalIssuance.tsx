@@ -1,6 +1,7 @@
 "use client";
 import { useEffect,useState } from "react";
 import ScarPortalPlanReview from "./ScarPortalPlanReview";
+import ScarPortalV2ResponseReview from "./ScarPortalV2ResponseReview";
 import ScarPortalImplementationReview from "./ScarPortalImplementationReview";
 import ScarPortalFinalization from "./ScarPortalFinalization";
 import { supabase } from "../../../../lib/supabaseClient";
@@ -8,7 +9,7 @@ import { fetchScarAccess, hasScarPermission, deniedScarAccess } from "../../../.
 import { dispatchScarUpdate } from "../../../../lib/scarNotificationClient";
 import { SCAR_NOTIFICATION_LABELS } from "../../../../lib/scarNotificationContent";
 
-type PortalState = { owner_email: string | null; stage: string | null; plan_due_date: string | null;
+type PortalState = { owner_email: string | null; stage: string | null; workflow_version?: number; initial_response_due_date?: string | null; investigation_due_date?: string | null; plan_due_date: string | null;
   issued_at: string | null; recipient_email: string | null; recipient_name: string | null; delivery_status: string | null };
 export default function ScarPortalIssuance({scar,onRecordRefresh,onPortalStage}:{scar:any;onRecordRefresh?:()=>Promise<void>;onPortalStage?:(stage:string|null)=>void}){
   const [access,setAccess]=useState(deniedScarAccess);
@@ -123,7 +124,7 @@ export default function ScarPortalIssuance({scar,onRecordRefresh,onPortalStage}:
     {canIssue?<div style={{display:"grid",gap:8,marginTop:12}}>
       <label>Supplier Contact Name<input value={name} onChange={e=>setName(e.target.value)} style={field}/></label>
       <label>Supplier Contact Email<input type="email" autoComplete="off" value={email} onChange={e=>setEmail(e.target.value)} style={field}/></label>
-      <label>Plan Response Due Date<input type="date" value={due} disabled={!!state?.issued_at} onChange={e=>setDue(e.target.value)} style={field}/></label>
+      <label>{state?.workflow_version===2?"Initial Response Due By (at issuance)":"Plan Response Due Date"}<input type="date" value={due} disabled={!!state?.issued_at} onChange={e=>setDue(e.target.value)} style={field}/></label>
       <button disabled={busy||!email.trim()||!due} onClick={issue} style={{justifySelf:"start",background:"#2563eb",color:"white",padding:"8px 14px",border:0,borderRadius:6}}>{state?.issued_at?(state.recipient_email!==email.trim().toLowerCase()?"Reassign & Send Invitation":"Resend Invitation"):"Issue SCAR"}</button>
     </div>:state?.recipient_email&&<p><strong>Supplier Contact Email:</strong> {state.recipient_email}</p>}
     {canResendClosed&&<button disabled={busy} onClick={issue} style={{background:"#2563eb",color:"white",padding:"8px 14px",border:0,borderRadius:6}}>Send Read-Only Access Link</button>}
@@ -139,14 +140,16 @@ export default function ScarPortalIssuance({scar,onRecordRefresh,onPortalStage}:
       {canSend&&notifications.some(n=>n.state==="pending"||n.state==="processing")&&<button disabled={busy} onClick={refreshDelivery}>Check Pending Delivery</button>}
       {canSend&&notifications.some(n=>n.state==="failed")&&<p>If an update could not be sent, use the secure invitation action for the existing authorized contact.</p>}
     </details>}
-    {state?.issued_at&&<ScarPortalPlanReview tenantId={tenantId} scarId={scar.id}
+    {state?.issued_at&&state.workflow_version===2&&<ScarPortalV2ResponseReview tenantId={tenantId} scarId={scar.id}
+      canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)} onRefresh={load}/>}
+    {state?.issued_at&&state.workflow_version!==2&&<ScarPortalPlanReview tenantId={tenantId} scarId={scar.id}
       canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)}
       onRefresh={load}/>}
-    {state?.issued_at&&state.stage&&["implementation_pending","implementation_review","effectiveness_pending","closure_review","closed"].includes(state.stage)&&
+    {state?.issued_at&&state.workflow_version!==2&&state.stage&&["implementation_pending","implementation_review","effectiveness_pending","closure_review","closed"].includes(state.stage)&&
       <ScarPortalImplementationReview tenantId={tenantId} scarId={scar.id}
         canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)}
         onRefresh={load}/>}
-    {state?.issued_at&&state.stage&&["implementation_pending","implementation_review","effectiveness_pending","closure_review","closed"].includes(state.stage)&&
+    {state?.issued_at&&state.workflow_version!==2&&state.stage&&["implementation_pending","implementation_review","effectiveness_pending","closure_review","closed"].includes(state.stage)&&
       <ScarPortalFinalization tenantId={tenantId} scarId={scar.id} ownerEmail={state.owner_email} actor={actor} access={access}
         onRefresh={async()=>{await load();await onRecordRefresh?.();}}/>}
     {message&&<p role="status">{message}</p>}
