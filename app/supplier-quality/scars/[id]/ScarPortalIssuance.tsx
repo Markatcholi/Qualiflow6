@@ -2,6 +2,8 @@
 import { useEffect,useState } from "react";
 import ScarPortalPlanReview from "./ScarPortalPlanReview";
 import ScarPortalV2ResponseReview from "./ScarPortalV2ResponseReview";
+import ScarPortalV2EffectivenessReview from "./ScarPortalV2EffectivenessReview";
+import {v2EffectivenessVisible} from "../../../../lib/scarV2Effectiveness";
 import ScarPortalImplementationReview from "./ScarPortalImplementationReview";
 import ScarPortalFinalization from "./ScarPortalFinalization";
 import { supabase } from "../../../../lib/supabaseClient";
@@ -141,6 +143,8 @@ export default function ScarPortalIssuance({scar,onRecordRefresh,onPortalStage}:
       {canSend&&notifications.some(n=>n.state==="failed")&&<p>If an update could not be sent, use the secure invitation action for the existing authorized contact.</p>}
     </details>}
     {state?.issued_at&&state.workflow_version===2&&<ScarPortalV2ResponseReview tenantId={tenantId} scarId={scar.id}
+      canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)} onRefresh={load}/>}
+    {state?.issued_at&&state.workflow_version===2&&v2EffectivenessVisible(state.stage)&&<ScarPortalV2EffectivenessReview tenantId={tenantId} scarId={scar.id}
       canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)} onRefresh={load}/>}
     {state?.issued_at&&state.workflow_version!==2&&<ScarPortalPlanReview tenantId={tenantId} scarId={scar.id}
       canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)}
