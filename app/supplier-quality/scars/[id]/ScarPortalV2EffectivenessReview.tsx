@@ -1,10 +1,10 @@
 "use client";
 import {useEffect,useState} from "react";
 import {supabase} from "../../../../lib/supabaseClient";
-import {V2_SUPPLIER_CHECK_FIELDS,V2_CUSTOMER_CHECK_FIELDS,normalizeV2EffectivenessProtocol,previousReturnedAgreement,type V2EffectivenessState} from "../../../../lib/scarV2Effectiveness";
+import {V2_SUPPLIER_CHECK_FIELDS,V2_CUSTOMER_CHECK_FIELDS,normalizeV2EffectivenessProtocol,previousReturnedAgreement,v2EffectivenessVisible,type V2EffectivenessState} from "../../../../lib/scarV2Effectiveness";
 import {AgreementSnapshot,ProposalSnapshot} from "../../../components/ScarV2EffectivenessSnapshot";
 import ScarSubmittedEvidence from "./ScarSubmittedEvidence";
-export default function ScarPortalV2EffectivenessReview({tenantId,scarId,canReview,onRefresh}:{tenantId:string;scarId:string;canReview:boolean;onRefresh:()=>Promise<void>}){
+export default function ScarPortalV2EffectivenessReview({tenantId,scarId,stage,canReview,onRefresh}:{tenantId:string;scarId:string;stage:string;canReview:boolean;onRefresh:()=>Promise<void>}){
  const [state,setState]=useState<V2EffectivenessState|null>(null),[protocol,setProtocol]=useState<Record<string,string|boolean>>({}),[summary,setSummary]=useState(""),[notes,setNotes]=useState(""),[attested,setAttested]=useState(false),[busy,setBusy]=useState(true),[message,setMessage]=useState("");
  async function load(){
   setBusy(true);
@@ -13,7 +13,7 @@ export default function ScarPortalV2EffectivenessReview({tenantId,scarId,canRevi
    setState(next);setProtocol(prior?{...prior.protocol}:proposal?{...proposal.protocol}:{});setSummary("");setNotes("");setAttested(false);
   }catch(e:any){setState(null);setMessage(e?.message||"Unable to load effectiveness plan.");}finally{setBusy(false);}
  }
- useEffect(()=>{void load();},[tenantId,scarId]);
+ useEffect(()=>{void load();},[tenantId,scarId,stage]);
  const prior=previousReturnedAgreement(state),proposal=state?.proposals.find(p=>p.cycle===state.proposal_cycle);
  const editable=!!state&&!!proposal&&canReview&&(state.stage==="v2_effectiveness_proposal_review"||state.stage==="v2_effectiveness_agreement_review"&&!!prior);
  const cleaned=state?normalizeV2EffectivenessProtocol(protocol,state.implementation_due_date):null;
@@ -30,6 +30,7 @@ export default function ScarPortalV2EffectivenessReview({tenantId,scarId,canRevi
  const renderFields=(fields:ReadonlyArray<readonly [string,string]>)=>fields.map(([key,label])=><label key={key} style={{display:"grid",gap:6,fontWeight:600}}>{label}
   {key==="check_due_date"?<input type="date" min={state?.implementation_due_date||undefined} style={field} value={String(protocol[key]||"")} disabled={busy} onChange={e=>edit(key,e.target.value)}/>:<textarea rows={4} style={field} disabled={busy} maxLength={6000} value={String(protocol[key]||"")} onChange={e=>edit(key,e.target.value)}/>}
  </label>);
+ if(!v2EffectivenessVisible(stage)&&!state?.agreements.length&&!state?.proposals.length&&!message)return null;
  return <div style={{borderTop:"1px solid #d1d5db",marginTop:20,paddingTop:16}}>
   <header style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}}><h3>Effectiveness Verification Plan</h3><button disabled={busy} onClick={async()=>{if(editable&&!window.confirm("Refresh plan? Unsaved edits will be lost."))return;await load();await onRefresh();}}>Refresh</button></header>
   {state?.implementation_due_date&&<p><strong>Implementation Due By:</strong> {state.implementation_due_date}</p>}

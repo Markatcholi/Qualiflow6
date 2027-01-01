@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import SupplierPlan from "./SupplierPlan";
 import SupplierV2Response from "./SupplierV2Response";
 import SupplierV2Effectiveness from "./SupplierV2Effectiveness";
-import {V2_EFFECTIVENESS_LABELS,v2EffectivenessVisible} from "../../lib/scarV2Effectiveness";
+import SupplierV2Delivery from "./SupplierV2Delivery";
+import {V2_DELIVERY_LABELS} from "../../lib/scarV2Delivery";
+import {V2_EFFECTIVENESS_LABELS} from "../../lib/scarV2Effectiveness";
 import { V2_STAGE_LABELS } from "../../lib/scarV2Response";
 import SupplierImplementation from "./SupplierImplementation";
 import { scarRecoveryReference, validScarRecoveryRequest, SCAR_RECOVERY_MESSAGE, scarReturnLink } from "../../lib/scarReturnAccess";
@@ -18,6 +20,7 @@ type SupplierRecord = {
 const labels: Record<string,string> = {
   ...V2_STAGE_LABELS,
   ...V2_EFFECTIVENESS_LABELS,
+  ...V2_DELIVERY_LABELS,
   plan_pending: "Corrective Action Plan Pending", plan_review: "Corrective Action Plan Under Review",
   implementation_pending: "Implementation Pending", implementation_review: "Implementation Under Review",
   effectiveness_pending: "Effectiveness Verification", closure_review: "Closure Review", closed: "Closed",
@@ -112,7 +115,8 @@ export default function SupplierPortalPage() {
       {scarRecoveryReference(record.recovery_reference)&&<button onClick={copyReturnLink}>Copy SCAR Return Link</button>}
     </section>}
     {record&&record.workflow_version===2&&<SupplierV2Response key={record.scar_number+"|"+record.recipient_email+"|v2"} recipientEmail={record.recipient_email} onRefresh={load}/>}
-    {record&&record.workflow_version===2&&v2EffectivenessVisible(record.stage)&&<SupplierV2Effectiveness key={record.scar_number+"|"+record.recipient_email+"|v2-effectiveness"} recipientEmail={record.recipient_email} onRefresh={load}/>}
+    {record&&record.workflow_version===2&&<SupplierV2Effectiveness key={record.scar_number+"|"+record.recipient_email+"|v2-effectiveness"} recipientEmail={record.recipient_email} stage={record.stage} onRefresh={load}/>}
+    {record&&record.workflow_version===2&&<SupplierV2Delivery key={record.scar_number+"|"+record.recipient_email+"|v2-delivery"} recipientEmail={record.recipient_email} stage={record.stage} onRefresh={load}/>}
     {record&&record.workflow_version!==2&&<SupplierPlan key={record.scar_number+"|"+record.recipient_email} recipientEmail={record.recipient_email} onRefresh={load}/>}
     {record&&record.workflow_version!==2&&["implementation_pending","implementation_review","effectiveness_pending","closure_review","closed"].includes(record.stage)&&
       <SupplierImplementation key={record.scar_number+"|"+record.recipient_email+"|implementation"} recipientEmail={record.recipient_email} onRefresh={load}/>}
