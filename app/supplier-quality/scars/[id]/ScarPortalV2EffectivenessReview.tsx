@@ -5,13 +5,15 @@ import {supabase} from "../../../../lib/supabaseClient";
 import {V2_SUPPLIER_CHECK_FIELDS,V2_CUSTOMER_CHECK_FIELDS,normalizeV2EffectivenessProtocol,previousReturnedAgreement,v2EffectivenessVisible,type V2EffectivenessState} from "../../../../lib/scarV2Effectiveness";
 import {AgreementSnapshot,ProposalSnapshot} from "../../../components/ScarV2EffectivenessSnapshot";
 import ScarSubmittedEvidence from "./ScarSubmittedEvidence";
-export default function ScarPortalV2EffectivenessReview({tenantId,scarId,stage,canReview,onRefresh}:{tenantId:string;scarId:string;stage:string;canReview:boolean;onRefresh:()=>Promise<void>}){
- const [state,setState]=useState<V2EffectivenessState|null>(null),[protocol,setProtocol]=useState<Record<string,string|boolean>>({}),[summary,setSummary]=useState(""),[notes,setNotes]=useState(""),[attested,setAttested]=useState(false),[busy,setBusy]=useState(true),[message,setMessage]=useState("");
+import ScarV2Signature from "./ScarV2Signature";
+import {scarApprovalSignatureValid,scarApprovalTimezone} from "../../../../lib/scarV2Signature";
+export default function ScarPortalV2EffectivenessReview({tenantId,scarId,actor,stage,canReview,onRefresh}:{tenantId:string;scarId:string;actor:string;stage:string;canReview:boolean;onRefresh:()=>Promise<void>}){
+ const [state,setState]=useState<V2EffectivenessState|null>(null),[protocol,setProtocol]=useState<Record<string,string|boolean>>({}),[summary,setSummary]=useState(""),[notes,setNotes]=useState(""),[signature,setSignature]=useState(""),[signatureDate,setSignatureDate]=useState(""),[attested,setAttested]=useState(false),[busy,setBusy]=useState(true),[message,setMessage]=useState("");
  async function load(){
   setBusy(true);
   try{const {data,error}=await supabase.rpc("qualisphere_scar_v2_effectiveness_internal_state",{p_tenant_id:tenantId,p_scar_id:scarId});if(error||!data)throw new Error("Unable to load effectiveness plan.");
    const next=data as V2EffectivenessState,prior=previousReturnedAgreement(next),proposal=next.proposals.find(p=>p.cycle===next.proposal_cycle);
-   setState(next);setProtocol(prior?{...prior.protocol}:proposal?{...proposal.protocol}:{});setSummary("");setNotes("");setAttested(false);
+   setState(next);setProtocol(prior?{...prior.protocol}:proposal?{...proposal.protocol}:{});setSummary("");setNotes("");setAttested(false);setSignature("");setSignatureDate("");
   }catch(e:any){setState(null);setMessage(e?.message||"Unable to load effectiveness plan.");}finally{setBusy(false);}
  }
  useEffect(()=>{void load();},[tenantId,scarId,stage]);
@@ -20,11 +22,11 @@ export default function ScarPortalV2EffectivenessReview({tenantId,scarId,stage,c
  const cleaned=state?normalizeV2EffectivenessProtocol(protocol,state.implementation_due_date):null;
  function edit(key:string,value:string|boolean){setProtocol(p=>({...p,[key]:value}));setAttested(false);}
  async function sign(){
-  if(!editable||!state||!proposal||!cleaned||!attested||busy||prior&&!summary.trim())return;
+  if(!editable||!state||!proposal||!cleaned||!scarApprovalSignatureValid(actor,signature,signatureDate,attested)||busy||prior&&!summary.trim())return;
   if(!window.confirm("Electronically sign this protocol version and submit it to the supplier for agreement? Implementation remains blocked until they accept."))return;
   setBusy(true);setMessage("");
   try{
-   const {error}=await supabase.rpc("qualisphere_scar_sign_v2_effectiveness_agreement",{p_tenant_id:tenantId,p_scar_id:scarId,p_proposal_id:proposal.id,p_version:state.agreement_version,p_previous_agreement_id:prior?.id||null,p_protocol:cleaned,p_owner_summary:summary.trim()||null,p_internal_notes:notes.trim()||null,p_attested:true});
+   const {error}=await supabase.rpc("qualisphere_scar_sign_v2_effectiveness_agreement",{p_tenant_id:tenantId,p_scar_id:scarId,p_proposal_id:proposal.id,p_version:state.agreement_version,p_previous_agreement_id:prior?.id||null,p_protocol:cleaned,p_owner_summary:summary.trim()||null,p_internal_notes:notes.trim()||null,p_signature_email:signature.trim(),p_signature_date:signatureDate,p_signature_timezone:scarApprovalTimezone(),p_attested:attested});
    if(error)throw error;await dispatchScarUpdate(tenantId,scarId);await load();await onRefresh();
   }catch(e:any){setMessage(e?.message||"Unable to sign effectiveness protocol. Refresh the SCAR.");}finally{setBusy(false);}
  }
@@ -50,8 +52,8 @@ export default function ScarPortalV2EffectivenessReview({tenantId,scarId,stage,c
    {protocol.customer_required===false&&<label>Customer-side verification not applicable — rationale<textarea rows={3} style={field} disabled={busy} maxLength={6000} value={String(protocol.customer_na_reason||"")} onChange={e=>edit("customer_na_reason",e.target.value)}/></label>}
    <label>Comments to Supplier{prior?" (required for revision)":""}<textarea style={field} rows={3} disabled={busy} maxLength={6000} value={summary} onChange={e=>{setSummary(e.target.value);setAttested(false);}}/></label>
    <label>Confidential Internal Notes<textarea style={field} rows={3} disabled={busy} maxLength={6000} value={notes} onChange={e=>{setNotes(e.target.value);setAttested(false);}}/></label>
-   <label><input type="checkbox" checked={attested} disabled={busy} onChange={e=>setAttested(e.target.checked)}/> I electronically approve this effectiveness protocol version and submit it for supplier agreement.</label>
-   <button disabled={busy||!attested||!cleaned||!!prior&&!summary.trim()} style={{justifySelf:"start"}} onClick={sign}>Sign &amp; Request Supplier Agreement</button>
+   <ScarV2Signature actor={actor} email={signature} date={signatureDate} attested={attested} setEmail={setSignature} setDate={setSignatureDate} setAttested={setAttested} disabled={busy} meaning="I electronically approve this effectiveness protocol version and submit it for supplier agreement."/>
+   <button disabled={busy||!scarApprovalSignatureValid(actor,signature,signatureDate,attested)||!cleaned||!!prior&&!summary.trim()} style={{justifySelf:"start"}} onClick={sign}>Sign &amp; Request Supplier Agreement</button>
   </div>}
   {busy&&!state&&<p>Loading effectiveness plan…</p>}{message&&<p role="status">{message}</p>}
  </div>;
