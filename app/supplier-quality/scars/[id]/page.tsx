@@ -243,8 +243,8 @@ export default function ScarDetailPage() {
           {portalManaged&&portalWorkflow?.current_responsible&&portalWorkflow.current_responsible!=="none"&&<FieldRow label="Current Action" value={scarResponsibleLabel(portalWorkflow.current_responsible)+(portalWorkflow.current_overdue?" — Overdue":"")} />}
           <FieldRow label="Initiated By" value={scar.initiated_by} />
           <FieldRow label="Initiated At" value={scar.initiated_at} />
-          <FieldRow label="Closed By" value={scar.closed_by} />
-          <FieldRow label="Closed At" value={scar.closed_at} />
+          <FieldRow label={stage==="withdrawn"?"Withdrawn By":"Closed By"} value={scar.closed_by} />
+          <FieldRow label={stage==="withdrawn"?"Withdrawn At":"Closed At"} value={scar.closed_at} />
         </div>
       </SectionCard>
 
