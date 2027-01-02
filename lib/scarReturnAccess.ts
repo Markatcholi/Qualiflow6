@@ -15,3 +15,10 @@ export function scarInviteReferenceSuffix(reference:unknown):string{
 export function validScarRecoveryRequest(reference:unknown,email:unknown):boolean{
  return scarRecoveryReference(reference)&&typeof email==="string"&&email.trim().length<=254&&SCAR_RECOVERY_EMAIL.test(email.trim());
 }
+
+// The credential expires, but the same emailed URL still carries the opaque
+// recovery locator. Do not confuse invitation expiry with the recovery option.
+export function scarInvitationInstructions(validity:"30 days"|"24 hours",reference:unknown):string{
+ return "This one-time invitation expires in "+validity+" and can only be used once."+
+  (scarRecoveryReference(reference)?"\n\nTo return to this SCAR after using the invitation or when it expires, open the same portal link above and select Request a New Secure Access Link.":"\n\nIf you need another invitation, contact the issuing company.");
+}
