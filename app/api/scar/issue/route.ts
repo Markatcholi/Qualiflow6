@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supplierPortalDb, portalDigest, randomPortalToken, portalSiteOrigin } from "../../../../lib/supplierPortalServer";
-import { scarReturnLink, scarInviteReferenceSuffix } from "../../../../lib/scarReturnAccess";
+import { scarInvitationInstructions, scarInviteReferenceSuffix } from "../../../../lib/scarReturnAccess";
 
 export const runtime = "nodejs";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -40,10 +40,8 @@ export async function POST(request: NextRequest) {
     // Fragment is not sent in the initial HTTP request or Referrer. The recipient
     // explicitly exchanges this one-time credential on the portal.
     const link = origin + "/supplier-portal#invite=" + token + scarInviteReferenceSuffix(invitation.recovery_reference);
-    const returnLink = scarReturnLink(origin, invitation.recovery_reference);
     const validity = invitation.valid_days === 30 ? "30 days" : "24 hours";
-    const accessInstructions = "\n\nThis link expires in " + validity + " and can only be used once." +
-      (returnLink ? "\n\nTo return to this SCAR or request another secure access link, use: " + returnLink : "");
+    const accessInstructions = "\n\n" + scarInvitationInstructions(validity, invitation.recovery_reference);
     const closed = invitation.stage === "closed";
     let sent = false;
     try {
