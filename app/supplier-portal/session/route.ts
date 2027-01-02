@@ -18,7 +18,7 @@ export async function POST(request: NextRequest) {
     const { data, error } = await supplierPortalDb().rpc("qualisphere_supplier_exchange", {
       p_token_digest: portalDigest(token), p_session_digest: portalDigest(session),
     });
-    if (error || data !== true) return reply({ error: "Invitation invalid, used or expired. Use the secure return link in your invitation email to request a new access link." }, 401);
+    if (error || data !== true) return reply({ error: "Invitation invalid, used or expired. Select Request a New Secure Access Link if available, or contact the issuing company." }, 401);
     const response = reply({ authenticated: true });
     response.cookies.set(PORTAL_COOKIE, session, { ...PORTAL_COOKIE_OPTIONS, maxAge: 8 * 60 * 60 });
     return response;
