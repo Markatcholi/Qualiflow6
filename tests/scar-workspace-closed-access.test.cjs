@@ -61,6 +61,13 @@ test('closed invitation allows same current grant only without creating or reass
  assert.match(sql,/interval '60 seconds'/);
  assert.match(sql,/grant execute on function public.qualisphere_scar_prepare_invitation.* to service_role/);
 });
+test('draft send and subsequent resend use distinct, clear actions without changing issuance gates',()=>{
+ assert.match(issuance,/state\?\.issued_at\?\(state\.recipient_email!==email\.trim\(\)\.toLowerCase\(\)\?"Reassign & Send Invitation":"Resend Invitation"\):"Send SCAR to Supplier"/);
+ assert.match(issuance,/state\?\.issued_at\?"Resend the secure supplier invitation\?":"Send this SCAR to the supplier by secure email invitation\?"/);
+ assert.match(issuance,/const canIssue=!closed&&canSend&&!!scar\.supplier_id/);
+ assert.match(issuance,/if\(\(!canIssue&&!canResendClosed\)\|\|busy\)return/);
+ assert.match(issuance,/fetch\("\/api\/scar\/issue"/);
+});
 test('closed invitation UI and email are read-only without recipient edit',()=>{
  assert.match(issuance,/const canIssue=!closed&&canSend/);
  assert.match(issuance,/const canResendClosed=state\?.stage==="closed"/);
