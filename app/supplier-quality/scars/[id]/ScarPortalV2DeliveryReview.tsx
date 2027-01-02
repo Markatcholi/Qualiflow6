@@ -6,24 +6,26 @@ import {v2ValidDate} from "../../../../lib/scarV2Response";
 import {activeDeliveryPhase,deliveryDue,deliveryPhaseLabel,currentImplementationReview,implementationReturnStage,type V2DeliveryState} from "../../../../lib/scarV2Delivery";
 import {DeliveryContext,DeliverySnapshot} from "../../../components/ScarV2DeliverySnapshot";
 import ScarSubmittedEvidence from "./ScarSubmittedEvidence";
-export default function ScarPortalV2DeliveryReview({tenantId,scarId,stage,canReview,onRefresh}:{tenantId:string;scarId:string;stage:string;canReview:boolean;onRefresh:()=>Promise<void>}){
- const [state,setState]=useState<V2DeliveryState|null>(null),[decision,setDecision]=useState<"accepted"|"returned">("accepted"),[returnTo,setReturnTo]=useState<"implementation"|"investigation">("implementation"),[due,setDue]=useState(""),[feedback,setFeedback]=useState(""),[notes,setNotes]=useState(""),[attested,setAttested]=useState(false),[busy,setBusy]=useState(true),[message,setMessage]=useState("");
+import ScarV2Signature from "./ScarV2Signature";
+import {scarApprovalSignatureValid,scarApprovalTimezone} from "../../../../lib/scarV2Signature";
+export default function ScarPortalV2DeliveryReview({tenantId,scarId,actor,stage,canReview,onRefresh}:{tenantId:string;scarId:string;actor:string;stage:string;canReview:boolean;onRefresh:()=>Promise<void>}){
+ const [state,setState]=useState<V2DeliveryState|null>(null),[decision,setDecision]=useState<"accepted"|"returned">("accepted"),[returnTo,setReturnTo]=useState<"implementation"|"investigation">("implementation"),[due,setDue]=useState(""),[feedback,setFeedback]=useState(""),[notes,setNotes]=useState(""),[signature,setSignature]=useState(""),[signatureDate,setSignatureDate]=useState(""),[attested,setAttested]=useState(false),[busy,setBusy]=useState(true),[message,setMessage]=useState("");
  async function load(){
   setBusy(true);
   try{const {data,error}=await supabase.rpc("qualisphere_scar_v2_delivery_internal_state",{p_tenant_id:tenantId,p_scar_id:scarId});if(error||!data)throw new Error("Unable to load implementation and supplier effectiveness results.");
-   setState(data);setDecision("accepted");setReturnTo("implementation");setDue("");setFeedback("");setNotes("");setAttested(false);
+   setState(data);setDecision("accepted");setReturnTo("implementation");setDue("");setFeedback("");setNotes("");setAttested(false);setSignature("");setSignatureDate("");
   }catch(e:any){setState(null);setMessage(e?.message||"Unable to load implementation and supplier effectiveness results.");}finally{setBusy(false);}
  }
  useEffect(()=>{void load();},[tenantId,scarId,stage]);
  const current=currentImplementationReview(state),phase=state?activeDeliveryPhase(state.stage):null;
  const returnStage=state&&decision==="returned"&&v2ValidDate(due)?implementationReturnStage(returnTo,state.implementation_due_date,due):null;
- const canSign=!!current&&canReview&&attested&&!busy&&(decision==="accepted"||!!feedback.trim()&&v2ValidDate(due));
+ const canSign=!!current&&canReview&&scarApprovalSignatureValid(actor,signature,signatureDate,attested)&&!busy&&(decision==="accepted"||!!feedback.trim()&&v2ValidDate(due));
  async function sign(){
   if(!canSign||!current)return;
   if(!window.confirm(decision==="accepted"?"Electronically accept implementation evidence and release supplier effectiveness results?":"Electronically return this signed implementation with the selected rework and Due By?"))return;
   setBusy(true);setMessage("");
   try{
-   const {error}=await supabase.rpc("qualisphere_scar_review_v2_implementation",{p_tenant_id:tenantId,p_scar_id:scarId,p_submission_id:current.id,p_decision:decision,p_return_to:decision==="returned"?returnTo:null,p_next_due_date:decision==="returned"?due:null,p_supplier_feedback:feedback.trim()||null,p_internal_notes:notes.trim()||null,p_attested:true});
+   const {error}=await supabase.rpc("qualisphere_scar_review_v2_implementation",{p_tenant_id:tenantId,p_scar_id:scarId,p_submission_id:current.id,p_decision:decision,p_return_to:decision==="returned"?returnTo:null,p_next_due_date:decision==="returned"?due:null,p_supplier_feedback:feedback.trim()||null,p_internal_notes:notes.trim()||null,p_signature_email:signature.trim(),p_signature_date:signatureDate,p_signature_timezone:scarApprovalTimezone(),p_attested:attested});
    if(error)throw error;await dispatchScarUpdate(tenantId,scarId);await load();await onRefresh();
   }catch(e:any){setMessage(e?.message||"Implementation review could not be saved. Refresh the SCAR.");}finally{setBusy(false);}
  }
@@ -45,7 +47,7 @@ export default function ScarPortalV2DeliveryReview({tenantId,scarId,stage,canRev
     {decision==="accepted"&&<p>Acceptance releases the supplier-side effectiveness check. It does not constitute final effectiveness approval.</p>}
     <label>Feedback to Supplier{decision==="returned"?" (required)":""}<textarea style={field} rows={4} value={feedback} maxLength={6000} disabled={busy} onChange={e=>{setFeedback(e.target.value);setAttested(false);}}/></label>
     <label>Confidential Internal Notes<textarea style={field} rows={3} value={notes} maxLength={6000} disabled={busy} onChange={e=>{setNotes(e.target.value);setAttested(false);}}/></label>
-    <label><input type="checkbox" checked={attested} disabled={busy} onChange={e=>setAttested(e.target.checked)}/> I electronically sign this implementation review decision.</label>
+    <ScarV2Signature actor={actor} email={signature} date={signatureDate} attested={attested} setEmail={setSignature} setDate={setSignatureDate} setAttested={setAttested} disabled={busy} meaning="I electronically sign this implementation review decision."/>
     <button style={{justifySelf:"start"}} disabled={!canSign} onClick={sign}>Sign {decision==="accepted"?"Acceptance":"Return"}</button>
    </div>}
   </article>)}
