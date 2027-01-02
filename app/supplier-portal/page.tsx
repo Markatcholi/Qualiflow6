@@ -76,7 +76,7 @@ export default function SupplierPortalPage() {
     const link=scarReturnLink(window.location.origin,record?.recovery_reference);
     if(!link)return;
     try{await navigator.clipboard.writeText(link);setMessage("Return link copied. Keep it with your SCAR correspondence.");}
-    catch{setMessage("Use the return link in your SCAR email.");}
+    catch{setMessage("Reopen the portal link in your SCAR email to return.");}
   }
   return <main style={{maxWidth:900,margin:"32px auto",padding:24,fontFamily:"Arial,sans-serif"}}>
     <header style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:16}}>
@@ -92,7 +92,7 @@ export default function SupplierPortalPage() {
       <button style={button} disabled={requesting||!validScarRecoveryRequest(reference,returnEmail)} onClick={requestAccess}>{requesting?"Requesting…":"Send Secure Access Link"}</button>
       {requestMessage&&<p role="status">{requestMessage}</p>}
     </section>}
-    {!record&&!busy&&!invite&&!reference&&<section style={card}><h2>Return to Your SCAR</h2><p>Open the secure return link from your SCAR email, or contact the issuing company for a new invitation.</p></section>}
+    {!record&&!busy&&!invite&&!reference&&<section style={card}><h2>Return to Your SCAR</h2><p>Open the portal link from your SCAR email, or contact the issuing company for a new invitation.</p></section>}
     {record&&<section style={card}>
       <h2>{record.scar_number||"SCAR"}</h2>
       <p><strong>Issuing Company:</strong> {record.company_name}</p>
