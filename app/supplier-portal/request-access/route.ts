@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supplierPortalDb, portalDigest, randomPortalToken, portalSiteOrigin } from "../../../lib/supplierPortalServer";
-import { SCAR_RECOVERY_MESSAGE, validScarRecoveryRequest, scarInviteReferenceSuffix, scarReturnLink } from "../../../lib/scarReturnAccess";
+import { SCAR_RECOVERY_MESSAGE, validScarRecoveryRequest, scarInviteReferenceSuffix, scarInvitationInstructions } from "../../../lib/scarReturnAccess";
 
 export const runtime="nodejs";
 function reply(body:Record<string,unknown>,status=200){
@@ -25,15 +25,13 @@ export async function POST(request:NextRequest){
   // current grant returned by the service-only RPC.
   if(error||!access?.challenge_id)return generic();
   const link=origin+"/supplier-portal#invite="+token+scarInviteReferenceSuffix(access.recovery_reference);
-  const returnLink=scarReturnLink(origin,access.recovery_reference);
   let sent=false;
   try{
    const response=await fetch("https://api.resend.com/emails",{
     method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json","Idempotency-Key":"scar-recovery-"+access.challenge_id},
     body:JSON.stringify({from,to:[access.recipient],subject:"QualiSphere — Secure supplier access link",
      text:access.company_name+" — "+access.scar_number+"\n\nYour requested secure supplier portal link:\n"+link+
-      "\n\nThis link expires in 24 hours and can only be used once."+
-      (returnLink?"\n\nTo request another link later: "+returnLink:"")}),
+      "\n\n"+scarInvitationInstructions("24 hours",access.recovery_reference)}),
     signal:AbortSignal.timeout(8000),
    });
    sent=response.ok;
