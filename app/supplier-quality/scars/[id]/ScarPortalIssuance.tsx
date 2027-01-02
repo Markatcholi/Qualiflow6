@@ -144,11 +144,11 @@ export default function ScarPortalIssuance({scar,onRecordRefresh,onPortalStage,o
       {canSend&&notifications.some(n=>n.state==="pending"||n.state==="processing")&&<button disabled={busy} onClick={refreshDelivery}>Check Pending Delivery</button>}
       {canSend&&notifications.some(n=>n.state==="failed")&&<p>If an update could not be sent, use the secure invitation action for the existing authorized contact.</p>}
     </details>}
-    {state?.issued_at&&state.workflow_version===2&&<ScarPortalV2ResponseReview tenantId={tenantId} scarId={scar.id}
+    {state?.issued_at&&state.workflow_version===2&&<ScarPortalV2ResponseReview tenantId={tenantId} scarId={scar.id} actor={actor}
       canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)} canWithdraw={hasScarPermission(access,"scar.approve")} onRefresh={async()=>{await load();await onRecordRefresh?.();}}/>}
-    {state?.issued_at&&state.workflow_version===2&&!state.withdrawn&&<ScarPortalV2EffectivenessReview tenantId={tenantId} scarId={scar.id}
+    {state?.issued_at&&state.workflow_version===2&&!state.withdrawn&&<ScarPortalV2EffectivenessReview tenantId={tenantId} scarId={scar.id} actor={actor}
       canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)} stage={state.stage||"draft"} onRefresh={load}/>}
-    {state?.issued_at&&state.workflow_version===2&&!state.withdrawn&&<ScarPortalV2DeliveryReview tenantId={tenantId} scarId={scar.id} stage={state.stage||"draft"}
+    {state?.issued_at&&state.workflow_version===2&&!state.withdrawn&&<ScarPortalV2DeliveryReview tenantId={tenantId} scarId={scar.id} actor={actor} stage={state.stage||"draft"}
       canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)} onRefresh={load}/>}
     {state?.issued_at&&state.workflow_version===2&&!state.withdrawn&&<ScarPortalV2Finalization tenantId={tenantId} scarId={scar.id} stage={state.stage||"draft"} ownerEmail={state.owner_email} actor={actor} access={access} onRefresh={async()=>{await load();await onRecordRefresh?.();}}/>}
     {state?.issued_at&&state.workflow_version!==2&&<ScarPortalPlanReview tenantId={tenantId} scarId={scar.id}
