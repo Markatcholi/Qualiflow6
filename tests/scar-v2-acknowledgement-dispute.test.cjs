@@ -12,13 +12,14 @@ test('accepted initial response requires owner and all three containment fields'
  for(const field of ['supplier_decision','supplier_owner_name','supplier_owner_email','containment','immediate_correction','affected_scope'])assert.equal(h.v2ResponseComplete('initial_response',{...response,[field]:''}),false,field);
  assert.equal(h.normalizeV2Response('initial_response',{...response,supplier_owner_email:'wrong'}),null);
 });
-test('signed dispute requires actual rationale and owner; other fields optional',()=>{
- const response=h.normalizeV2Response('initial_response',{...owner,supplier_decision:'disputed',dispute_rationale:'Supplier shipment conforms'});
+test('signed dispute requires only rationale without acceptance-only details',()=>{
+ const response=h.normalizeV2Response('initial_response',{supplier_decision:'disputed',dispute_rationale:'Supplier shipment conforms'});
  assert.equal(h.v2ResponseComplete('initial_response',response),true);
  assert.equal(h.v2ResponseComplete('initial_response',{...response,dispute_rationale:'  '}),false);
- assert.equal(h.v2ResponseComplete('initial_response',{...response,supplier_owner_email:''}),false);
+ assert.equal(h.v2ResponseComplete('initial_response',{...response,supplier_owner_email:''}),true);
  assert.equal(h.normalizeV2Response('initial_response',{...response,supplier_decision:'unknown'}),null);
- assert.match(supplier,/field!=="dispute_rationale"\|\|v2Disputed\(response\)/);
+ assert.match(supplier,/v2VisibleField\(phase,field,response\)/);
+ for(const field of ["supplier_owner_name","supplier_owner_email","containment","immediate_correction","affected_scope"]){assert.equal(h.v2VisibleField("initial_response",field,response),false);assert.equal(h.v2RequiredField("initial_response",field,response),false);}
  assert.match(supplier,/Entering an email does not grant or transfer portal access/);
 });
 test('database independently enforces signed acceptance / dispute and preserves grant identity',()=>{
