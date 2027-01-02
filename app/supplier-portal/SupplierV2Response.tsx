@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useState} from "react";
-import {V2_PHASE_FIELDS,v2ActivePhase,v2Cycle,v2Due,v2Editable,v2PhaseLabel,v2ResponseComplete,v2Disputed,v2RequiredField,type V2Response,type V2State} from "../../lib/scarV2Response";
+import {V2_PHASE_FIELDS,v2ActivePhase,v2Cycle,v2Due,v2Editable,v2PhaseLabel,v2ResponseComplete,v2Disputed,v2RequiredField,v2VisibleField,type V2Response,type V2State} from "../../lib/scarV2Response";
 import ScarV2ResponseSnapshot from "../components/ScarV2ResponseSnapshot";
 import SupplierEvidence,{type EvidenceStatus} from "./SupplierEvidence";
 export default function SupplierV2Response({recipientEmail,onRefresh}:{recipientEmail:string;onRefresh:()=>Promise<void>}){
@@ -31,12 +31,13 @@ export default function SupplierV2Response({recipientEmail,onRefresh}:{recipient
   {state&&phase&&<p><strong>Due By:</strong> {v2Due(state,phase)||"—"}</p>}
   {state&&phase&&!editable&&<p>Submitted response is awaiting internal review.</p>}
   {editable&&phase&&<div style={{display:"grid",gap:12}}>
-   {V2_PHASE_FIELDS[phase].filter(([field])=>field!=="dispute_rationale"||v2Disputed(response)).map(([field,label])=><label key={field} style={{fontWeight:600,display:"grid",gap:6}}>{label}{v2RequiredField(phase,field,response)?" (required)":" (optional)"}
+   {V2_PHASE_FIELDS[phase].filter(([field])=>v2VisibleField(phase,field,response)).map(([field,label])=><label key={field} style={{fontWeight:600,display:"grid",gap:6}}>{label}{v2RequiredField(phase,field,response)?" (required)":" (optional)"}
     {field==="supplier_decision"?<select value={response[field]||""} disabled={busy} onChange={e=>{setResponse(r=>({...r,[field]:e.target.value,dispute_rationale:e.target.value==="accepted"?"":r.dispute_rationale||""}));setAttested(false);}} style={input}><option value="">Select decision</option><option value="accepted">Accept SCAR</option><option value="disputed">Reject / Dispute SCAR</option></select>:
      field==="supplier_owner_name"||field==="supplier_owner_email"?<input type={field==="supplier_owner_email"?"email":"text"} maxLength={field==="supplier_owner_email"?254:200} value={response[field]||""} disabled={busy} onChange={e=>{setResponse(r=>({...r,[field]:e.target.value}));setAttested(false);}} style={input}/>:
      field==="proposed_completion_date"?<input type="date" value={response[field]||""} disabled={busy} onChange={e=>{setResponse(r=>({...r,[field]:e.target.value}));setAttested(false);}} style={input}/>:<textarea rows={4} value={response[field]||""} disabled={busy} maxLength={6000} onChange={e=>{setResponse(r=>({...r,[field]:e.target.value}));setAttested(false);}} style={input}/>}
    </label>)}
-   {phase==="initial_response"&&<p>The supplier SCAR owner is the accountable person. Entering an email does not grant or transfer portal access. {v2Disputed(response)&&"A dispute requires a justification and internal review; record any containment, correction or affected scope already known."}</p>}
+   {phase==="initial_response"&&response.supplier_decision==="accepted"&&<p>The supplier SCAR owner is the accountable person. Entering an email does not grant or transfer portal access.</p>}
+   {phase==="initial_response"&&v2Disputed(response)&&<p>Explain why you dispute the SCAR. You may attach supporting evidence. The issuing company will review the signed dispute before further action.</p>}
    <SupplierEvidence key={phase+":"+cycle} phase={phase} cycle={cycle} editable disabled={busy} onStatus={setEvidence}/>
    <h3>Electronic Submission</h3><p>Signed in as {recipientEmail}. Submitting locks this response and supporting evidence for the SCAR owner's review.</p>
    <label>Signer full name<input style={input} value={signer} maxLength={200} disabled={busy} onChange={e=>setSigner(e.target.value)}/></label>
