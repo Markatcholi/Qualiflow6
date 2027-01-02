@@ -6,6 +6,7 @@ export const SCAR_NOTIFICATION_LABELS: Record<string,string> = {
  effectiveness_ineffective:"Additional implementation required",
  closure_rework:"Additional implementation required",
  closed:"SCAR closed",
+ withdrawn:"SCAR withdrawn",
  deadline_reminder:"Supplier response reminder",
  v2_initial_returned:"Initial response returned",
  v2_initial_accepted:"Initial response accepted — investigation required",
@@ -24,6 +25,8 @@ export function scarNotificationEmail(row:Message,link:string,returnLink?:string
  if(!label)throw new Error("Invalid SCAR notification kind.");
  const text=row.kind==="closed"
   ? "Your SCAR has been closed. You may view your authorized response history in read-only mode."
+  : row.kind==="withdrawn"
+   ? "The issuing company has withdrawn this SCAR following review of your dispute. You may view the authorized history and decision in read-only mode."
   : row.kind==="deadline_reminder"
    ? "A response is due for your assigned SCAR. Please check the current portal instructions."
    : "An update is available for your assigned SCAR. Please sign in to view the current status and any action required.";
