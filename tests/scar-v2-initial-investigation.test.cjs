@@ -10,7 +10,7 @@ const portal=read('app/supplier-portal/page.tsx');
 const internal=read('app/supplier-quality/scars/[id]/ScarPortalIssuance.tsx');
 function fn(name){const i=sql.toLowerCase().indexOf('function '+name+'(');assert.ok(i>=0);const sub=sql.slice(i);const marker=sub.match(/AS (\$\$|\$function\$)/i)?.[1];assert.ok(marker);const start=sub.indexOf(marker);return sub.slice(0,sub.indexOf(marker,start+marker.length)+marker.length);}
 test('separate required response fields and strict actual calendar dates',()=>{
- const a=h.normalizeV2Response('initial_response',{containment:' hold ',immediate_correction:'inspect',affected_scope:'lot 2'});
+ const a=h.normalizeV2Response('initial_response',{supplier_decision:'accepted',supplier_owner_name:'Supplier Owner',supplier_owner_email:'owner@example.test',containment:' hold ',immediate_correction:'inspect',affected_scope:'lot 2'});
  assert.equal(a.containment,'hold');assert.equal(h.v2ResponseComplete('initial_response',a),true);
  assert.equal(h.v2ResponseComplete('initial_response',h.normalizeV2Response('initial_response',{containment:'hold'})),false);
  assert.equal(h.normalizeV2Response('initial_response',{root_cause:'wrong phase'}),null);
