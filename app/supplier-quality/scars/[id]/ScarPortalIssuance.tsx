@@ -98,7 +98,7 @@ export default function ScarPortalIssuance({scar,onRecordRefresh,onPortalStage,o
     const deadline=canResendClosed?state?.plan_due_date:due;
     if(!recipient||!deadline)return;
     const replacement=!canResendClosed&&!!state?.recipient_email&&recipient.toLowerCase()!==state.recipient_email;
-    if(!window.confirm(canResendClosed?"Send a read-only access link to the existing supplier contact?":replacement?"Reassign this SCAR and revoke the previous supplier contact's access?":"Send a secure supplier invitation?"))return;
+    if(!window.confirm(canResendClosed?"Send a read-only access link to the existing supplier contact?":replacement?"Reassign this SCAR and revoke the previous supplier contact's access?":state?.issued_at?"Resend the secure supplier invitation?":"Send this SCAR to the supplier by secure email invitation?"))return;
     setBusy(true);setMessage("");
     try{
       const {data}=await supabase.auth.getSession();
@@ -129,7 +129,7 @@ export default function ScarPortalIssuance({scar,onRecordRefresh,onPortalStage,o
       <label>Supplier Contact Name<input value={name} onChange={e=>setName(e.target.value)} style={field}/></label>
       <label>Supplier Contact Email<input type="email" autoComplete="off" value={email} onChange={e=>setEmail(e.target.value)} style={field}/></label>
       <label>{state?.workflow_version===2?"Initial Response Due By (at issuance)":"Plan Response Due Date"}<input type="date" value={due} disabled={!!state?.issued_at} onChange={e=>setDue(e.target.value)} style={field}/></label>
-      <button disabled={busy||!email.trim()||!due} onClick={issue} style={{justifySelf:"start",background:"#2563eb",color:"white",padding:"8px 14px",border:0,borderRadius:6}}>{state?.issued_at?(state.recipient_email!==email.trim().toLowerCase()?"Reassign & Send Invitation":"Resend Invitation"):"Issue SCAR"}</button>
+      <button disabled={busy||!email.trim()||!due} onClick={issue} style={{justifySelf:"start",background:"#2563eb",color:"white",padding:"8px 14px",border:0,borderRadius:6}}>{state?.issued_at?(state.recipient_email!==email.trim().toLowerCase()?"Reassign & Send Invitation":"Resend Invitation"):"Send SCAR to Supplier"}</button>
     </div>:state?.recipient_email&&<p><strong>Supplier Contact Email:</strong> {state.recipient_email}</p>}
     {canResendClosed&&<button disabled={busy} onClick={issue} style={{background:"#2563eb",color:"white",padding:"8px 14px",border:0,borderRadius:6}}>Send Read-Only Access Link</button>}
     {notifications.length>0&&<details style={{marginTop:16}}>
