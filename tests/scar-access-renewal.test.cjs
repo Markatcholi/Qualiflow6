@@ -21,6 +21,29 @@ test('opaque reference and assigned email validation, no authentication credenti
  assert.equal(h.validScarRecoveryRequest(ref,'malformed'),false);
  assert.equal(h.validScarRecoveryRequest('bad','supplier@example.test'),false);
 });
+test('invitation emails need only one URL; expired or used credential retains recovery locator',()=>{
+ for(const validity of ['30 days','24 hours']){
+  const instructions=h.scarInvitationInstructions(validity,ref);
+  assert.ok(instructions.includes(validity));
+  assert.match(instructions,/can only be used once/);
+  assert.match(instructions,/open the same portal link above and select Request a New Secure Access Link/);
+  assert.doesNotMatch(instructions,/https?:\/\//);
+ }
+ assert.match(h.scarInvitationInstructions('24 hours',null),/contact the issuing company/);
+ assert.doesNotMatch(h.scarInvitationInstructions('24 hours',null),/Request a New Secure Access Link/);
+ for(const source of [invite,route]){
+  assert.match(source,/\/supplier-portal#invite=/);
+  assert.match(source,/scarInviteReferenceSuffix\(/);
+  assert.match(source,/scarInvitationInstructions\(/);
+  assert.doesNotMatch(source,/scarReturnLink|const returnLink/);
+ }
+ const session=read('app/supplier-portal/session/route.ts');
+ assert.match(session,/Invitation invalid, used or expired\. Select Request a New Secure Access Link/);
+ assert.match(page,/if\(scarRecoveryReference\(ref\)\)setReference\(ref\)/);
+ assert.match(page,/setInvite\(""\);\s*if\(!result.ok\)/);
+ assert.match(page,/!record&&!busy&&reference&&/);
+ assert.match(page,/Copy SCAR Return Link/);
+});
 test('initial recipient invite is thirty days; existing expiry and session rules untouched',()=>{
  const f=fn('public.qualisphere_scar_prepare_invitation');
  assert.match(f,/valid_days integer:=1/);
