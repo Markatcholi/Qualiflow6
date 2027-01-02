@@ -41,7 +41,7 @@ export default function ScarPortalIssuance({scar,onRecordRefresh,onPortalStage,o
       const {data,error}=await supabase.rpc("qualisphere_scar_portal_internal_state",{p_tenant_id:tenantId,p_scar_id:scar.id});
       if(error||!data){setMessage("Unable to load SCAR portal state.");return;}
       setState(data);
-      onPortalStage?.(data.stage||"draft");onWorkflowState?.(data);
+      onPortalStage?.(data.withdrawn?"withdrawn":data.stage||"draft");onWorkflowState?.(data);
       setOwner(data.owner_email||"");
       setEmail(data.recipient_email||scar.assigned_supplier_contact||"");
       setName(data.recipient_name||"");
@@ -145,12 +145,12 @@ export default function ScarPortalIssuance({scar,onRecordRefresh,onPortalStage,o
       {canSend&&notifications.some(n=>n.state==="failed")&&<p>If an update could not be sent, use the secure invitation action for the existing authorized contact.</p>}
     </details>}
     {state?.issued_at&&state.workflow_version===2&&<ScarPortalV2ResponseReview tenantId={tenantId} scarId={scar.id}
-      canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)} onRefresh={load}/>}
-    {state?.issued_at&&state.workflow_version===2&&<ScarPortalV2EffectivenessReview tenantId={tenantId} scarId={scar.id}
+      canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)} canWithdraw={hasScarPermission(access,"scar.approve")} onRefresh={async()=>{await load();await onRecordRefresh?.();}}/>}
+    {state?.issued_at&&state.workflow_version===2&&!state.withdrawn&&<ScarPortalV2EffectivenessReview tenantId={tenantId} scarId={scar.id}
       canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)} stage={state.stage||"draft"} onRefresh={load}/>}
-    {state?.issued_at&&state.workflow_version===2&&<ScarPortalV2DeliveryReview tenantId={tenantId} scarId={scar.id} stage={state.stage||"draft"}
+    {state?.issued_at&&state.workflow_version===2&&!state.withdrawn&&<ScarPortalV2DeliveryReview tenantId={tenantId} scarId={scar.id} stage={state.stage||"draft"}
       canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)} onRefresh={load}/>}
-    {state?.issued_at&&state.workflow_version===2&&<ScarPortalV2Finalization tenantId={tenantId} scarId={scar.id} stage={state.stage||"draft"} ownerEmail={state.owner_email} actor={actor} access={access} onRefresh={async()=>{await load();await onRecordRefresh?.();}}/>}
+    {state?.issued_at&&state.workflow_version===2&&!state.withdrawn&&<ScarPortalV2Finalization tenantId={tenantId} scarId={scar.id} stage={state.stage||"draft"} ownerEmail={state.owner_email} actor={actor} access={access} onRefresh={async()=>{await load();await onRecordRefresh?.();}}/>}
     {state?.issued_at&&state.workflow_version!==2&&<ScarPortalPlanReview tenantId={tenantId} scarId={scar.id}
       canReview={!closed&&hasScarPermission(access,"scar.own")&&hasScarPermission(access,"scar.review")&&(coordinator||state.owner_email===actor)}
       onRefresh={load}/>}
