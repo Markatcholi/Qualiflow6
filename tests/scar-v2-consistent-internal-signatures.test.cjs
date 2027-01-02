@@ -50,3 +50,24 @@ test('database enforces signature using authenticated identity and trusted clock
  assert.match(sql,/'v2_internal_signature_confirmed'/);assert.match(sql,/'approval_date',p_signature_date/);assert.match(sql,/'signed_at',now\(\)/);
  assert.doesNotMatch(sql,/update public.scars|update qualisphere_supplier_portal.scar_cases|update qualisphere_supplier_portal.supplier_submissions|insert into public.scar_permission_activation|alter table/i);
 });
+test('signature feedback explains each missing or invalid input and clears when the existing gate is satisfied',()=>{
+ const {scarApprovalSignatureIssues:issues,scarApprovalSignatureValid:valid}=exportsObj;
+ const now=new Date(2027,0,2,12),today='2027-01-02',actor='owner@example.test';
+ const mismatch=issues(actor,'owner@example.invalid',today,true,now);
+ assert.match(mismatch.email,/must match the signed-in email: owner@example.test/);assert.equal(mismatch.date,null);assert.equal(mismatch.attestation,null);
+ assert.match(issues(actor,'',today,true,now).email,/Enter your signed-in/);
+ assert.match(issues('','',today,true,now).email,/unavailable/);
+ assert.match(issues(actor,actor,'',true,now).date,/Select today's/);
+ assert.match(issues(actor,actor,'2027-01-01',true,now).date,/must be today/);
+ assert.match(issues(actor,actor,today,false,now).attestation,/Confirm the electronic signature/);
+ const good=issues(actor,' OWNER@example.test ',today,true,now);
+ assert.equal(good.email,null);assert.equal(good.date,null);assert.equal(good.attestation,null);
+ for(const [a,e,d,s] of [[actor,actor,today,true],[actor,'owner@example.invalid',today,true],[actor,actor,'',true],[actor,actor,today,false],['','',today,true]]){
+  const result=issues(a,e,d,s,now);assert.equal(valid(a,e,d,s,now),!result.email&&!result.date&&!result.attestation);
+ }
+ const shared=read(dir+'ScarV2Signature.tsx');
+ assert.match(shared,/scarApprovalSignatureIssues\(actor,email,date,attested,now\)/);
+ assert.match(shared,/aria-invalid=\{emailInvalid\}/);assert.match(shared,/aria-describedby=\{id\+"-email"\}/);
+ assert.match(shared,/aria-live="polite"/);assert.match(shared,/\{issues.email\|\|""\}/);
+ assert.match(shared,/\{issues.date\|\|"/);assert.match(shared,/\{issues.attestation\|\|""\}/);
+});
