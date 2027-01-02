@@ -3,12 +3,14 @@ import {dispatchScarUpdate} from "../../../../lib/scarNotificationClient";
 import {useEffect,useState} from "react";
 import {supabase} from "../../../../lib/supabaseClient";
 import {hasScarPermission,type ScarAccess} from "../../../../lib/scarAccess";
-import {signatureMatches,type FinalizationAssignment} from "../../../../lib/scarFinalization";
+import {type FinalizationAssignment} from "../../../../lib/scarFinalization";
 import {v2ValidDate} from "../../../../lib/scarV2Response";
 import {v2OverallEffectiveAllowed,v2VerificationDateValid,v2FinalizationVisible,v2ReturnLabel,v2SupplierReturnDueLabel,v2ReworkRoute,
  type V2FinalizationState,type V2VerificationOutcome,type V2CustomerOutcome,type V2ReworkTarget,type V2ClosureReturnTarget} from "../../../../lib/scarV2Finalization";
 import ScarVerificationEvidence,{type VerificationEvidenceStatus} from "./ScarVerificationEvidence";
 import ScarSubmittedEvidence from "./ScarSubmittedEvidence";
+import ScarV2Signature from "./ScarV2Signature";
+import {scarApprovalSignatureValid,scarApprovalTimezone} from "../../../../lib/scarV2Signature";
 type Props={tenantId:string;scarId:string;stage:string;ownerEmail:string|null;actor:string;access:ScarAccess;onRefresh:()=>Promise<void>};
 export default function ScarPortalV2Finalization({tenantId,scarId,stage,ownerEmail,actor,access,onRefresh}:Props){
  const [state,setState]=useState<V2FinalizationState|null>(null),[busy,setBusy]=useState(true),[message,setMessage]=useState("");
@@ -94,7 +96,7 @@ function VerificationForm({tenantId,scarId,actor,state,onSaved}:{tenantId:string
  const [date,setDate]=useState(""),[review,setReview]=useState(""),[customerOutcome,setCustomerOutcome]=useState<V2CustomerOutcome|"">(required?"":"not_applicable"),
  [findings,setFindings]=useState(""),[reference,setReference]=useState(""),[na,setNa]=useState(required?"":String(protocol.customer_na_reason||"")),
  [outcome,setOutcome]=useState<V2VerificationOutcome|"">(""),[target,setTarget]=useState<V2ReworkTarget>("implementation"),[due,setDue]=useState(""),[feedback,setFeedback]=useState(""),
- [signature,setSignature]=useState(""),[attested,setAttested]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
+ [signature,setSignature]=useState(""),[signatureDate,setSignatureDate]=useState(""),[attested,setAttested]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
  const [evidence,setEvidence]=useState<VerificationEvidenceStatus>({ready:0,pending:0,available:false,busy:true});
  const earliest=required?state.implementation_completed_on:state.supplier_result_submitted_on;
  const effectiveAllowed=v2OverallEffectiveAllowed(state.supplier_result_outcome,customerOutcome,required);
@@ -102,7 +104,7 @@ function VerificationForm({tenantId,scarId,actor,state,onSaved}:{tenantId:string
   &&(required?customerOutcome==="effective"||customerOutcome==="ineffective":customerOutcome==="not_applicable")
   &&(required?!!findings.trim()&&!!reference.trim()&&evidence.ready>0:!!na.trim())
   &&evidence.available&&!evidence.busy&&evidence.pending===0
-  &&(outcome!=="ineffective"||v2ValidDate(due)&&!!feedback.trim())&&signatureMatches(actor,signature,attested);
+  &&(outcome!=="ineffective"||v2ValidDate(due)&&!!feedback.trim())&&scarApprovalSignatureValid(actor,signature,signatureDate,attested);
  function change(set:(v:string)=>void){return (v:string)=>{set(v);setAttested(false);};}
  async function sign(){
   if(!valid||busy||!window.confirm(outcome==="effective"?"Sign the effective determination and submit for separate closure approval?":"Sign the ineffective determination and return the SCAR for additional action?"))return;
@@ -110,7 +112,7 @@ function VerificationForm({tenantId,scarId,actor,state,onSaved}:{tenantId:string
   try{const {error}=await supabase.rpc("qualisphere_scar_complete_v2_effectiveness",{
    p_tenant_id:tenantId,p_scar_id:scarId,p_cycle:state.effectiveness_cycle,p_agreement_id:state.agreement_id,p_supplier_result_id:state.supplier_result_id,p_verified_on:date,
    p_supplier_result_review:review.trim(),p_customer_outcome:customerOutcome,p_customer_findings:required?findings.trim():null,p_customer_evidence_reference:required?reference.trim():null,p_customer_na_reason:required?null:na.trim(),
-   p_outcome:outcome,p_return_to:outcome==="ineffective"?target:null,p_revised_due_date:outcome==="ineffective"?due:null,p_supplier_feedback:outcome==="ineffective"?feedback.trim():null,p_signature_email:signature.trim(),p_attested:attested});
+   p_outcome:outcome,p_return_to:outcome==="ineffective"?target:null,p_revised_due_date:outcome==="ineffective"?due:null,p_supplier_feedback:outcome==="ineffective"?feedback.trim():null,p_signature_email:signature.trim(),p_signature_date:signatureDate,p_signature_timezone:scarApprovalTimezone(),p_attested:attested});
    if(error)throw error;await dispatchScarUpdate(tenantId,scarId);await onSaved();
   }catch(e:any){setMessage(e?.message||"Verification could not be signed.");}finally{setBusy(false);}
  }
@@ -135,7 +137,7 @@ function VerificationForm({tenantId,scarId,actor,state,onSaved}:{tenantId:string
   </select></label>
   {!effectiveAllowed&&<p>An effective decision requires effective supplier results and, when applicable, an effective customer check.</p>}
   {outcome==="ineffective"&&<ReworkFields target={target} setTarget={v=>{setTarget(v);setDue("");setAttested(false);}} due={due} setDue={change(setDue)} feedback={feedback} setFeedback={change(setFeedback)} implementationDue={state.implementation_due_date} disabled={busy}/>}
-  <Signature actor={actor} value={signature} set={change(setSignature)} attested={attested} setAttested={setAttested} disabled={busy}
+  <ScarV2Signature actor={actor} email={signature} date={signatureDate} attested={attested} setEmail={setSignature} setDate={setSignatureDate} setAttested={setAttested} disabled={busy}
    meaning={outcome==="ineffective"?"I electronically verify that the corrective action is ineffective and request additional action.":"I electronically verify the effectiveness determination based on the reviewed supplier evidence and applicable customer check."}/>
   <button disabled={busy||!valid} style={{...button,justifySelf:"start"}} onClick={sign}>Sign Effectiveness Decision</button>
   {message&&<p role="status">{message}</p>}
@@ -143,15 +145,15 @@ function VerificationForm({tenantId,scarId,actor,state,onSaved}:{tenantId:string
 }
 function ClosureForm({tenantId,scarId,actor,state,onSaved}:{tenantId:string;scarId:string;actor:string;state:V2FinalizationState;onSaved:()=>Promise<void>}){
  const [decision,setDecision]=useState<"approved"|"returned"|"">(""),[target,setTarget]=useState<V2ClosureReturnTarget>("effectiveness"),[comments,setComments]=useState(""),
- [due,setDue]=useState(""),[feedback,setFeedback]=useState(""),[signature,setSignature]=useState(""),[attested,setAttested]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
+ [due,setDue]=useState(""),[feedback,setFeedback]=useState(""),[signature,setSignature]=useState(""),[signatureDate,setSignatureDate]=useState(""),[attested,setAttested]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
  const supplierReturn=decision==="returned"&&target!=="effectiveness";
- const valid=!!state.current_verification_id&&!!decision&&(decision!=="returned"||!!comments.trim())&&(!supplierReturn||v2ValidDate(due)&&!!feedback.trim())&&signatureMatches(actor,signature,attested);
+ const valid=!!state.current_verification_id&&!!decision&&(decision!=="returned"||!!comments.trim())&&(!supplierReturn||v2ValidDate(due)&&!!feedback.trim())&&scarApprovalSignatureValid(actor,signature,signatureDate,attested);
  function change(set:(v:string)=>void){return (v:string)=>{set(v);setAttested(false);};}
  async function sign(){
   if(!valid||busy||!window.confirm(decision==="approved"?"Approve and permanently close this SCAR?":"Return SCAR for additional action?"))return;
   setBusy(true);setMessage("");
   try{const {error}=await supabase.rpc("qualisphere_scar_decide_v2_closure",{p_tenant_id:tenantId,p_scar_id:scarId,p_cycle:state.closure_cycle,p_verification_id:state.current_verification_id,p_decision:decision,p_comments:comments.trim()||null,
-   p_return_to:decision==="returned"?target:null,p_supplier_feedback:supplierReturn?feedback.trim():null,p_revised_due_date:supplierReturn?due:null,p_signature_email:signature.trim(),p_attested:attested});
+   p_return_to:decision==="returned"?target:null,p_supplier_feedback:supplierReturn?feedback.trim():null,p_revised_due_date:supplierReturn?due:null,p_signature_email:signature.trim(),p_signature_date:signatureDate,p_signature_timezone:scarApprovalTimezone(),p_attested:attested});
    if(error)throw error;await dispatchScarUpdate(tenantId,scarId);await onSaved();
   }catch(e:any){setMessage(e?.message||"Closure decision could not be signed.");}finally{setBusy(false);}
  }
@@ -162,7 +164,7 @@ function ClosureForm({tenantId,scarId,actor,state,onSaved}:{tenantId:string;scar
   <TextField label={decision==="returned"?"Internal decision comments (required)":"Internal decision comments"} value={comments} set={change(setComments)} disabled={busy}/>
   {supplierReturn&&<ReworkFields target={target as V2ReworkTarget} setTarget={v=>{setTarget(v);setDue("");setAttested(false);}} due={due} setDue={change(setDue)} feedback={feedback} setFeedback={change(setFeedback)} implementationDue={state.implementation_due_date} disabled={busy} showTarget={false}/>}
   {decision==="returned"&&target==="effectiveness"&&<p>The accepted supplier results and agreement remain unchanged; the internal verifier must sign a new determination.</p>}
-  <Signature actor={actor} value={signature} set={change(setSignature)} attested={attested} setAttested={setAttested} disabled={busy}
+  <ScarV2Signature actor={actor} email={signature} date={signatureDate} attested={attested} setEmail={setSignature} setDate={setSignatureDate} setAttested={setAttested} disabled={busy}
    meaning={decision==="returned"?"I electronically return this SCAR for additional action.":"I electronically approve SCAR closure after review of the effective verification."}/>
   <button disabled={busy||!valid} style={{...button,background:decision==="returned"?"#92400e":"#166534",justifySelf:"start"}} onClick={sign}>Sign {decision==="returned"?"Return Decision":"Closure Approval"}</button>
   {message&&<p role="status">{message}</p>}
@@ -177,11 +179,6 @@ function ReworkFields({target,setTarget,due,setDue,feedback,setFeedback,implemen
   {route==="v2_effectiveness_proposal_pending"&&<p>A revised implementation deadline requires a new supplier effectiveness proposal and bilateral agreement.</p>}
   {route==="v2_investigation_pending"&&<p>Revised corrective actions require a new approved investigation and bilateral effectiveness agreement.</p>}
  </>;
-}
-function Signature({actor,value,set,attested,setAttested,disabled,meaning}:{actor:string;value:string;set:(v:string)=>void;attested:boolean;setAttested:(v:boolean)=>void;disabled:boolean;meaning:string}){
- return <div style={{borderTop:"1px solid #e2e8f0",paddingTop:12,display:"grid",gap:8}}><strong>Electronic Signature</strong><span>Signed in as {actor}</span>
-  <label>Confirm your employee email<input type="email" autoComplete="off" value={value} style={field} disabled={disabled} onChange={e=>set(e.target.value)}/></label>
-  <label><input type="checkbox" checked={attested} disabled={disabled} onChange={e=>setAttested(e.target.checked)}/> {meaning}</label></div>;
 }
 function TextField({label,value,set,disabled}:{label:string;value:string;set:(v:string)=>void;disabled:boolean}){
  return <label>{label}<textarea rows={4} maxLength={6000} value={value} disabled={disabled} style={field} onChange={e=>set(e.target.value)}/></label>;
